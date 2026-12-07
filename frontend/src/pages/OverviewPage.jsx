@@ -1,0 +1,369 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  CalendarCheck2,
+  CheckCircle2,
+  Clock,
+  Sparkles,
+  Target,
+  Users,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { apiClient } from '../api/client.js';
+import { KpiCard } from '../components/KpiCard.jsx';
+
+const PIE_COLORS = ['#059669', '#0284C7', '#E11D48'];
+
+export function OverviewPage() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await apiClient.get('/dashboard/overview');
+      setData(res.data);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to load dashboard overview.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOverview();
+    const handler = () => loadOverview();
+    window.addEventListener('sigma:data-changed', handler);
+    return () => window.removeEventListener('sigma:data-changed', handler);
+  }, [loadOverview]);
+
+  if (loading && !data) {
+    return (
+      <div className="p-8 text-sm text-slate-500">Loading pipeline overview...</div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
+        {error}
+      </div>
+    );
+  }
+
+  const {
+    kpis,
+    countryDistribution,
+    qualifiedVsUnqualified,
+    meetingsByCountry,
+    weeklyPerformance,
+    targetVsAchievement,
+  } = data;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Executive Overview</h2>
+          <p className="text-sm text-slate-500">
+            Live Sigma CapSeal trade show pipeline across USA, Vietnam, and Philippines.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Link
+            to="/leads"
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800"
+          >
+            Manage Leads
+          </Link>
+          <Link
+            to="/reports"
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            Mon/Thu Reports
+          </Link>
+        </div>
+      </div>
+
+      {/* 6 Required KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-4">
+        <KpiCard
+          title="Total Leads"
+          value={kpis.totalLeads}
+          subtitle="All tracked contacts (incl. unqualified)"
+          icon={Users}
+          accent="navy"
+        />
+        <KpiCard
+          title="New Leads This Week"
+          value={kpis.newLeadsThisWeek}
+          subtitle="Added in the last 7 days"
+          icon={Sparkles}
+          accent="sky"
+        />
+        <KpiCard
+          title="Qualified Leads"
+          value={kpis.qualifiedLeads}
+          subtitle="Strictly separate from Total Leads"
+          icon={CheckCircle2}
+          accent="emerald"
+        />
+        <KpiCard
+          title="Meetings Booked"
+          value={kpis.meetingsBooked}
+          subtitle="Active scheduled meetings"
+          icon={CalendarCheck2}
+          accent="violet"
+        />
+        <KpiCard
+          title="Pending Follow-ups"
+          value={kpis.pendingFollowUps}
+          subtitle={
+            kpis.overdueFollowUps > 0
+              ? `${kpis.overdueFollowUps} overdue task(s)`
+              : 'All follow-ups on schedule'
+          }
+          icon={Clock}
+          accent={kpis.overdueFollowUps > 0 ? 'rose' : 'amber'}
+          alert={kpis.overdueFollowUps > 0}
+        />
+        <KpiCard
+          title="Target vs Achievement"
+          value={`${kpis.targetAchievementPct}%`}
+          subtitle={`${kpis.totalLeads} / ${kpis.totalTargetLeads} target leads`}
+          icon={Target}
+          accent="navy"
+        />
+      </div>
+
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 1. Country-wise Lead Distribution */}
+        <div className="card-surface p-5">
+          <div className="mb-4">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Country-wise Lead Distribution
+            </h3>
+            <p className="text-xs text-slate-500">
+              Total leads vs Qualified leads by target country
+            </p>
+          </div>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={countryDistribution}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="country" tick={{ fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar
+                  dataKey="totalLeads"
+                  name="Total Leads"
+                  fill="#0B1E3B"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="qualifiedLeads"
+                  name="Qualified Leads"
+                  fill="#059669"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* 2. Qualified vs Unqualified Leads */}
+        <div className="card-surface p-5">
+          <div className="mb-4">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Qualified vs Unqualified Leads
+            </h3>
+            <p className="text-xs text-slate-500">
+              Not Interested / Lost leads are tracked separately (never assumed Won)
+            </p>
+          </div>
+          <div className="h-72">
+            {kpis.totalLeads === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-slate-400">
+                No leads recorded yet. Add leads to visualize qualification split.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={qualifiedVsUnqualified}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={58}
+                    outerRadius={92}
+                    paddingAngle={3}
+                    label={({ name, value }) => `${name}: ${value}`}
+                  >
+                    {qualifiedVsUnqualified.map((_, idx) => (
+                      <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* 3. Meetings Booked */}
+        <div className="card-surface p-5">
+          <div className="mb-4">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Meetings Booked by Country
+            </h3>
+            <p className="text-xs text-slate-500">
+              Confirmed vs Pending Confirmation trade show & virtual meetings
+            </p>
+          </div>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={meetingsByCountry}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="country" tick={{ fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar
+                  dataKey="booked"
+                  name="Total Booked"
+                  fill="#6D28D9"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="confirmed"
+                  name="Confirmed"
+                  fill="#059669"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="pendingConfirmation"
+                  name="Pending Confirmation"
+                  fill="#D97706"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* 4. Weekly Lead Generation Performance */}
+        <div className="card-surface p-5">
+          <div className="mb-4">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Weekly Lead Generation Performance
+            </h3>
+            <p className="text-xs text-slate-500">
+              8-week trend of new leads, qualified leads, and meetings booked
+            </p>
+          </div>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={weeklyPerformance}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Line
+                  type="monotone"
+                  dataKey="newLeads"
+                  name="New Leads"
+                  stroke="#0B1E3B"
+                  strokeWidth={2.5}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="qualifiedLeads"
+                  name="Qualified Leads"
+                  stroke="#059669"
+                  strokeWidth={2.5}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="meetingsBooked"
+                  name="Meetings Booked"
+                  stroke="#7C3AED"
+                  strokeWidth={2}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* 5. Target vs Achievement */}
+        <div className="card-surface p-5 lg:col-span-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Target vs Achievement by Country
+              </h3>
+              <p className="text-xs text-slate-500">
+                Lead target benchmark compared against total achieved and qualified leads
+              </p>
+            </div>
+            <Link
+              to="/country/USA"
+              className="text-xs font-medium text-navy-800 hover:underline"
+            >
+              Adjust country targets →
+            </Link>
+          </div>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={targetVsAchievement}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="country" tick={{ fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar
+                  dataKey="target"
+                  name="Target Leads"
+                  fill="#94A3B8"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="achieved"
+                  name="Total Achieved Leads"
+                  fill="#0B1E3B"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="qualified"
+                  name="Qualified Leads"
+                  fill="#059669"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
