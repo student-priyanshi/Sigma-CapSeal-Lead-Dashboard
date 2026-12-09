@@ -9,6 +9,7 @@ export function createPool() {
   if (env.databaseUrl) {
     return new Pool({
       connectionString: env.databaseUrl,
+      ssl: env.databaseSsl ? { rejectUnauthorized: false } : undefined,
     });
   }
 
