@@ -14,19 +14,16 @@ import outreachRoutes from './routes/outreach.routes.js';
 import meetingsRoutes from './routes/meetings.routes.js';
 import followupsRoutes from './routes/followups.routes.js';
 import reportsRoutes from './routes/reports.routes.js';
-import demoRoutes from './routes/demo.routes.js';
 
 export function createApp() {
   const app = express();
 
-  const allowedOrigins =
-    env.corsOrigin === '*'
-      ? true
-      : env.corsOrigin.split(',').map((origin) => origin.trim());
-
   app.use(
     cors({
-      origin: allowedOrigins,
+      origin:
+        env.corsOrigin === '*'
+          ? true
+          : env.corsOrigin.split(',').map((s) => s.trim()),
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
@@ -47,18 +44,33 @@ export function createApp() {
   // Authentication
   app.use('/api/auth', authRoutes);
 
-  // Dashboard APIs
+  // Dashboard
   app.use('/api/dashboard', dashboardRoutes);
-  app.use('/api/countries', countriesRoutes);
-  app.use('/api/companies', companiesRoutes);
-  app.use('/api/leads', leadsRoutes);
-  app.use('/api/outreach', outreachRoutes);
-  app.use('/api/meetings', meetingsRoutes);
-  app.use('/api/followups', followupsRoutes);
-  app.use('/api/reports', reportsRoutes);
-  app.use('/api/demo', demoRoutes);
 
-  // Unknown routes
+  // Countries
+  app.use('/api/countries', countriesRoutes);
+
+  // Companies
+  app.use('/api/companies', companiesRoutes);
+
+  // Leads
+  app.use('/api/leads', leadsRoutes);
+
+  // Outreach
+  app.use('/api/outreach', outreachRoutes);
+
+  // Meetings
+  app.use('/api/meetings', meetingsRoutes);
+
+  // Follow-ups
+  app.use('/api/followups', followupsRoutes);
+
+  // Reports
+  app.use('/api/reports', reportsRoutes);
+
+  // Demo routes intentionally disabled.
+
+  // Unknown API routes
   app.use((req, res) => {
     res.status(404).json({
       error: `Route ${req.method} ${req.originalUrl} not found.`,

@@ -1,3 +1,4 @@
+
 import pg from 'pg';
 import { env } from './env.js';
 
@@ -9,7 +10,8 @@ export function createPool() {
   if (env.databaseUrl) {
     return new Pool({
       connectionString: env.databaseUrl,
-      ssl: env.databaseSsl ? { rejectUnauthorized: false } : undefined,
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 15000,
     });
   }
 
@@ -19,6 +21,8 @@ export function createPool() {
     database: env.pgDatabase,
     user: env.pgUser,
     password: env.pgPassword,
+    ssl: env.databaseSsl ? { rejectUnauthorized: false } : undefined,
+    connectionTimeoutMillis: 15000,
   });
 }
 
@@ -39,6 +43,7 @@ export async function query(text, params = []) {
 
 export async function withTransaction(fn) {
   const client = await getPool().connect();
+
   try {
     await client.query('BEGIN');
     const result = await fn(client);

@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -52,9 +53,14 @@ export function LoginPage() {
 
     try {
       if (mode === 'login') {
-        await login(email, password);
+        await login(email.trim(), password);
       } else {
-        await register(fullName, email, password, role);
+        await register(
+          fullName.trim(),
+          email.trim(),
+          password,
+          role
+        );
       }
 
       navigate('/');
@@ -68,19 +74,15 @@ export function LoginPage() {
     }
   };
 
-  const fillDemoCreds = () => {
-    setMode('login');
-    setEmail('demo@sigmacapseal.com');
-    setPassword('Demo@1234');
-  };
-
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4">
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
-        {/* Both original company logos */}
+
         <LoginBrand />
 
         <div className="p-6">
+
+          {/* Login and registration tabs */}
           <div className="mb-5 flex rounded-lg bg-slate-100 p-1">
             <button
               type="button"
@@ -113,24 +115,29 @@ export function LoginPage() {
             </button>
           </div>
 
+          {/* Authentication error */}
           {error && (
             <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
               {error}
             </div>
           )}
 
+          {/* Authentication form */}
           <form onSubmit={handleSubmit} className="space-y-4">
+
             {mode === 'register' && (
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Full Name
                 </label>
+
                 <input
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Enter your full name"
+                  autoComplete="name"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-700"
                 />
               </div>
@@ -140,12 +147,14 @@ export function LoginPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700">
                 Work Email
               </label>
+
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@company.com"
+                autoComplete="email"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-700"
               />
             </div>
@@ -154,6 +163,7 @@ export function LoginPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700">
                 Password
               </label>
+
               <input
                 type="password"
                 required
@@ -161,6 +171,11 @@ export function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimum 6 characters"
+                autoComplete={
+                  mode === 'login'
+                    ? 'current-password'
+                    : 'new-password'
+                }
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-700"
               />
             </div>
@@ -170,14 +185,23 @@ export function LoginPage() {
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Team Role
                 </label>
+
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-700"
                 >
-                  <option value="sales">Sales Representative</option>
-                  <option value="manager">Regional Manager</option>
-                  <option value="admin">Administrator</option>
+                  <option value="sales">
+                    Sales Representative
+                  </option>
+
+                  <option value="manager">
+                    Regional Manager
+                  </option>
+
+                  <option value="admin">
+                    Administrator
+                  </option>
                 </select>
               </div>
             )}
@@ -193,23 +217,8 @@ export function LoginPage() {
                   ? 'Sign In'
                   : 'Create Account'}
             </button>
+
           </form>
-
-          <div className="mt-5 space-y-2 border-t border-slate-200 pt-4 text-xs text-slate-500">
-            <p>
-              Optional demo account (available after running{' '}
-              <code className="rounded bg-slate-100 px-1">npm run db:seed</code>
-              ):
-            </p>
-
-            <button
-              type="button"
-              onClick={fillDemoCreds}
-              className="font-medium text-navy-800 hover:underline"
-            >
-              Fill demo manager credentials (demo@sigmacapseal.com)
-            </button>
-          </div>
         </div>
       </div>
     </div>
