@@ -20,7 +20,6 @@ const EMPTY_FORM = {
   email: '',
   password: '',
   role: 'sales',
-  can_manage_leads: false,
   is_active: true,
 };
 
@@ -79,7 +78,6 @@ export function SalespersonsPage() {
       email: u.email,
       password: '',
       role: u.role === 'admin' ? 'admin' : 'sales',
-      can_manage_leads: Boolean(u.can_manage_leads),
       is_active: Boolean(u.is_active),
     });
     setFormError('');
@@ -150,8 +148,7 @@ export function SalespersonsPage() {
         <div>
           <h2 className="text-xl font-bold text-slate-900">Salespersons</h2>
           <p className="text-sm text-slate-500">
-            Create and manage accounts, control who may add or delete leads, and compare
-            individual performance.
+            Create and manage accounts and compare the performance of every user.
           </p>
         </div>
         <button
@@ -212,7 +209,6 @@ export function SalespersonsPage() {
                 <th className="px-4 py-3 text-right">Lost</th>
                 <th className="px-4 py-3 text-right">Conversion</th>
                 <th className="px-4 py-3 text-right">Overdue</th>
-                <th className="px-4 py-3 text-left">Add/Delete Leads</th>
                 <th className="px-4 py-3 text-left">Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -220,7 +216,7 @@ export function SalespersonsPage() {
             <tbody className="divide-y divide-slate-100 bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                     Loading accounts...
                   </td>
                 </tr>
@@ -255,9 +251,6 @@ export function SalespersonsPage() {
                         {p ? `${p.conversionRate}%` : '0%'}
                       </td>
                       <td className="px-4 py-3 text-right">{p ? p.overdueFollowUps : 0}</td>
-                      <td className="px-4 py-3 text-slate-700">
-                        {u.role === 'admin' ? 'Always' : u.can_manage_leads ? 'Allowed' : 'No'}
-                      </td>
                       <td className="px-4 py-3">
                         <span
                           className={`inline-flex rounded-full border px-2 py-0.5 font-medium ${
@@ -376,17 +369,6 @@ export function SalespersonsPage() {
                   <option value="admin">Admin</option>
                 </select>
               </div>
-              {form.role !== 'admin' && (
-                <label className="flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={form.can_manage_leads}
-                    onChange={(e) => setForm((f) => ({ ...f, can_manage_leads: e.target.checked }))}
-                    className="rounded border-slate-300"
-                  />
-                  Allow this salesperson to add and delete (their own) leads
-                </label>
-              )}
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-3">
                 <button
                   type="button"

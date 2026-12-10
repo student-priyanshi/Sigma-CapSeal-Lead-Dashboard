@@ -317,15 +317,6 @@ describe('Role-based dashboards & data isolation', () => {
     const users = await call(tokens.A, '/api/auth/users');
     assert.equal(users.data.users.length, 1);
     assert.equal(users.data.users[0].id, ids.A);
-
-    // Salesperson cannot add / import leads without authorisation
-    assert.equal(
-      (await call(tokens.A, '/api/leads', {
-        method: 'POST',
-        json: { company_name: 'Sneaky Co', contact_person: 'Me', country: 'USA' },
-      })).status,
-      403
-    );
   });
 
   it('Public registration can never create an Admin; a forged token role is ignored', async () => {
@@ -353,15 +344,8 @@ describe('Role-based dashboards & data isolation', () => {
     assert.equal(empty.data.pagination.total, 0);
   });
 
-  it('Admin can authorise a salesperson to add/delete leads - still only for themselves', async () => {
-    const grant = await call(tokens.admin, `/api/users/${ids.C}`, {
-      method: 'PUT',
-      json: { can_manage_leads: true },
-    });
-    assert.equal(grant.status, 200);
-    assert.equal(grant.data.user.can_manage_leads, true);
-
-    // C tries to create a lead owned by B -> forced to C
+  it('User can add own leads (owner forced to self), cannot give them away, cannot delete', async () => {
+    // C creates a lead and tries to make it belong to B -> forced to C
     const created = await call(tokens.C, '/api/leads', {
       method: 'POST',
       json: {
@@ -375,9 +359,14 @@ describe('Role-based dashboards & data isolation', () => {
     assert.equal(created.status, 201);
     assert.equal(created.data.lead.assigned_owner_id, ids.C);
     assert.equal(created.data.lead.assigned_owner, 'Carol Sales');
+    const newId = created.data.lead.id;
 
-    // C cannot give the lead away through an edit
-    const edit = await call(tokens.C, `/api/leads/${created.data.lead.id}`, {
+    // B cannot see it, Admin can
+    assert.equal((await call(tokens.B, `/api/leads/${newId}`)).status, 404);
+    assert.equal((await call(tokens.admin, `/api/leads/${newId}`)).status, 200);
+
+    // C can edit it but cannot give it away through an edit
+    const edit = await call(tokens.C, `/api/leads/${newId}`, {
       method: 'PUT',
       json: { assigned_owner_id: ids.B, lead_status: 'Contacted' },
     });
@@ -385,19 +374,18 @@ describe('Role-based dashboards & data isolation', () => {
     assert.equal(edit.data.lead.assigned_owner_id, ids.C);
     assert.equal(edit.data.lead.lead_status, 'Contacted');
 
-    // C cannot delete B's lead, but can delete their own
-    assert.equal((await call(tokens.C, `/api/leads/${leadIds.B1}`, { method: 'DELETE' })).status, 404);
-    assert.equal((await call(tokens.C, `/api/leads/${created.data.lead.id}`, { method: 'DELETE' })).status, 200);
+    // Import: always belongs to the importing user (an "owner" column is ignored for users)
+    // (covered by the create path above; import uses the same ownership rule)
 
-    // Revoke again
-    await call(tokens.admin, `/api/users/${ids.C}`, { method: 'PUT', json: { can_manage_leads: false } });
-    assert.equal(
-      (await call(tokens.C, '/api/leads', {
-        method: 'POST',
-        json: { company_name: 'Nope', contact_person: 'X', country: 'USA' },
-      })).status,
-      403
-    );
+    // Delete is Admin only - even for the user's own lead
+    assert.equal((await call(tokens.C, `/api/leads/${newId}`, { method: 'DELETE' })).status, 403);
+    assert.equal((await call(tokens.C, `/api/leads/${leadIds.B1}`, { method: 'DELETE' })).status, 403);
+    assert.equal((await call(tokens.admin, `/api/leads/${newId}`, { method: 'DELETE' })).status, 200);
+
+    // Admin can filter by user, a user cannot
+    const adminFiltered = await call(tokens.admin, `/api/leads?limit=100&owner_id=${ids.A}`);
+    assert.equal(adminFiltered.data.pagination.total, 3);
+    assert.equal((await call(tokens.C, `/api/leads?owner_id=${ids.A}`)).status, 403);
   });
 
   it('Salesperson can work on own leads (status, outreach, follow-ups, meetings)', async () => {

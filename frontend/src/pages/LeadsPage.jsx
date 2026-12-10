@@ -25,7 +25,7 @@ import { LeadDetailDrawer } from '../components/LeadDetailDrawer.jsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.jsx';
 
 export function LeadsPage() {
-  const { isAdmin, canManageLeads } = useAuth();
+  const { isAdmin, canCreateLeads, canDeleteLeads } = useAuth();
   const [owners, setOwners] = useState([]);
   const [searchParams] = useSearchParams();
   const [leads, setLeads] = useState([]);
@@ -44,6 +44,7 @@ export function LeadsPage() {
   const [priority, setPriority] = useState('All');
   const [sortBy, setSortBy] = useState('created_at');
   const [sortDir, setSortDir] = useState('desc');
+  const [ownerFilter, setOwnerFilter] = useState('All'); // Admin only
   const [page, setPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -66,6 +67,8 @@ export function LeadsPage() {
           sortDir,
           page,
           limit: 15,
+          // Only an Admin can filter by user. For users the server always uses their own id.
+          ...(isAdmin && ownerFilter !== 'All' ? { owner_id: ownerFilter } : {}),
         },
       });
       setLeads(res.data.leads);
@@ -75,7 +78,7 @@ export function LeadsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, country, status, priority, sortBy, sortDir, page]);
+  }, [search, country, status, priority, sortBy, sortDir, page, isAdmin, ownerFilter]);
 
   // Admin: list of accounts for the "Assigned Owner" drop-down
   useEffect(() => {
@@ -141,6 +144,7 @@ export function LeadsPage() {
       country,
       status,
       priority,
+      ...(isAdmin && ownerFilter !== 'All' ? { owner_id: ownerFilter } : {}),
     }).toString();
     await downloadAuthenticatedFile(
       `/leads/export?${qs}`,
@@ -170,7 +174,7 @@ export function LeadsPage() {
           <p className="text-sm text-slate-500">
             {isAdmin
               ? 'Complete Sigma CapSeal trade show outreach table of every salesperson. Assign leads from the Assigned Owner column.'
-              : 'Leads assigned to you by your Admin, with outreach history & export.'}
+              : 'Leads you added yourself, plus leads your Admin assigned to you.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -190,7 +194,7 @@ export function LeadsPage() {
             <Download className="w-3.5 h-3.5" />
             Export CSV
           </button>
-          {canManageLeads && (
+          {canCreateLeads && (
           <button
             type="button"
             onClick={() => setImportOpen(true)}
@@ -200,7 +204,7 @@ export function LeadsPage() {
             Import Excel/CSV
           </button>
           )}
-          {canManageLeads && (
+          {canCreateLeads && (
           <button
             type="button"
             onClick={() => {
@@ -217,7 +221,7 @@ export function LeadsPage() {
       </div>
 
       {/* Filters */}
-      <div className="card-surface p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className={`card-surface p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 ${isAdmin ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}>
         <div className="lg:col-span-2 relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
@@ -279,6 +283,24 @@ export function LeadsPage() {
             </option>
           ))}
         </select>
+
+        {isAdmin && (
+          <select
+            value={ownerFilter}
+            onChange={(e) => {
+              setOwnerFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="All">All Users</option>
+            {owners.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.full_name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {error && (
@@ -324,9 +346,8 @@ export function LeadsPage() {
               ) : leads.length === 0 ? (
                 <tr>
                   <td colSpan={17} className="px-4 py-10 text-center text-slate-500">
-                    {canManageLeads
-                      ? 'No leads match your current filters. Click “Add New Lead” or “Import Excel/CSV” to add records.'
-                      : 'No leads match your filters. Leads appear here when your Admin assigns them to you.'}
+                    No leads match your current filters. Click “Add New Lead” or “Import Excel/CSV” to add your leads
+                    {isAdmin ? '.' : ', or wait for your Admin to assign leads to you.'}
                   </td>
                 </tr>
               ) : (
@@ -459,7 +480,7 @@ export function LeadsPage() {
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
-                        {canManageLeads && (
+                        {canDeleteLeads && (
                         <button
                           type="button"
                           title="Delete Lead"

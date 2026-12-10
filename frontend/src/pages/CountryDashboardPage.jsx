@@ -32,7 +32,7 @@ import { LeadDetailDrawer } from '../components/LeadDetailDrawer.jsx';
 
 export function CountryDashboardPage() {
   const { countryName = 'USA' } = useParams();
-  const { isAdmin, canManageLeads } = useAuth();
+  const { isAdmin, canCreateLeads } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -154,7 +154,7 @@ export function CountryDashboardPage() {
             {editingTargets ? 'Close Targets' : 'Edit Targets'}
           </button>
           )}
-          {canManageLeads && (
+          {canCreateLeads && (
           <button
             type="button"
             onClick={() => setLeadModalOpen(true)}

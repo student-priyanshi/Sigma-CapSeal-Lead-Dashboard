@@ -58,12 +58,3 @@ export function requireAdmin(req, res, next) {
   }
   return next();
 }
-
-export function requireLeadManagement(req, res, next) {
-  if (req.user?.role === 'admin' || req.user?.can_manage_leads) {
-    return next();
-  }
-  return res.status(403).json({
-    error: 'You are not authorized to do this. Please contact your Admin.',
-  });
-}

@@ -166,7 +166,7 @@ export function SalespersonDashboardPage() {
           <p className="text-sm text-slate-500">
             {viewingOther
               ? 'Admin view of this salesperson’s assigned leads, follow-ups and meetings.'
-              : `Welcome, ${ownerName}. You can see only the leads assigned to you.`}
+              : `Welcome, ${ownerName}. You can see only your own leads (added by you or assigned by your Admin).`}
           </p>
         </div>
         {!viewingOther && (

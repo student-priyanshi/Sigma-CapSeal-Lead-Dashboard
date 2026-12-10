@@ -67,12 +67,13 @@ export function AuthProvider({ children }) {
   };
 
   const isAdmin = user?.role === 'admin';
-  // Admin can always add/delete leads. A salesperson only if Admin switched it on for them.
-  const canManageLeads = isAdmin || Boolean(user?.can_manage_leads);
+  // Everybody can add / import their own leads. Only the Admin can delete leads.
+  const canCreateLeads = Boolean(user);
+  const canDeleteLeads = isAdmin;
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, register, logout, isAdmin, canManageLeads }}
+      value={{ user, loading, login, register, logout, isAdmin, canCreateLeads, canDeleteLeads }}
     >
       {children}
     </AuthContext.Provider>

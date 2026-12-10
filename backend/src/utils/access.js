@@ -18,9 +18,14 @@ export function isAdmin(user) {
   return user?.role === 'admin';
 }
 
-/** Admin can always add / delete leads. Salesperson only if Admin switched on can_manage_leads. */
-export function canManageLeads(user) {
-  return isAdmin(user) || Boolean(user?.can_manage_leads);
+/** Every signed-in user (Admin or Salesperson) can add / import their own leads. */
+export function canCreateLeads(user) {
+  return Boolean(user);
+}
+
+/** Only the Admin can delete leads (keeps everybody's performance numbers safe). */
+export function canDeleteLeads(user) {
+  return isAdmin(user);
 }
 
 /**

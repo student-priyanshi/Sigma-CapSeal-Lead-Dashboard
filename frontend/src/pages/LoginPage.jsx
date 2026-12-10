@@ -177,9 +177,9 @@ export function LoginPage() {
 
             {mode === 'register' && (
               <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-                New accounts are created as <strong>Salesperson</strong>. Your Admin
-                will assign leads to you. Admin accounts can only be created by an
-                existing Admin.
+                New accounts are created as <strong>User</strong>. You can add your own
+                leads, and your Admin can also assign leads to you. Admin accounts
+                can only be created by an existing Admin.
               </p>
             )}
 

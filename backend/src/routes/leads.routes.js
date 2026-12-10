@@ -6,7 +6,8 @@ import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import {
   addOwnerFilter,
-  canManageLeads,
+  canCreateLeads,
+  canDeleteLeads,
   getAccessibleLead,
   getOwnerScope,
   isAdmin,
@@ -315,11 +316,8 @@ router.post(
   '/',
   authenticateToken,
   asyncHandler(async (req, res) => {
-    if (!canManageLeads(req.user)) {
-      throw new AppError(
-        'You are not authorized to add leads. Please ask your Admin to assign leads to you.',
-        403
-      );
+    if (!canCreateLeads(req.user)) {
+      throw new AppError('You are not allowed to add leads.', 403);
     }
     requireFields(req.body, ['company_name', 'contact_person']);
     const status = req.body.lead_status || 'New';
@@ -694,9 +692,9 @@ router.delete(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'lead id');
-    // SECURITY: Admin, or a salesperson that Admin explicitly authorised - and only for their own leads.
-    if (!canManageLeads(req.user)) {
-      throw new AppError('You are not authorized to delete leads. Please contact your Admin.', 403);
+    // SECURITY: only the Admin can delete leads.
+    if (!canDeleteLeads(req.user)) {
+      throw new AppError('Only an Admin can delete leads.', 403);
     }
     await getAccessibleLead(req.user, id);
     const result = await query('DELETE FROM leads WHERE id = $1 RETURNING id', [id]);
@@ -741,8 +739,8 @@ router.post(
   authenticateToken,
   upload.single('file'),
   asyncHandler(async (req, res) => {
-    if (!canManageLeads(req.user)) {
-      throw new AppError('You are not authorized to import leads. Please contact your Admin.', 403);
+    if (!canCreateLeads(req.user)) {
+      throw new AppError('You are not allowed to import leads.', 403);
     }
     if (!req.file) {
       throw new AppError('Please upload an Excel (.xlsx/.xls) or CSV file.', 400);
