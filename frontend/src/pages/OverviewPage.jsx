@@ -36,14 +36,18 @@ export function OverviewPage() {
   const [team, setTeam] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // 'all' = whole company, otherwise the id of one salesperson
+  const [selectedOwner, setSelectedOwner] = useState('all');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      // Admin dashboard = whole company + every salesperson.
+      // Admin dashboard = whole company, or ONE salesperson when chosen in the drop-down.
       const [res, teamRes] = await Promise.all([
-        apiClient.get('/dashboard/overview'),
+        apiClient.get('/dashboard/overview', {
+          params: selectedOwner === 'all' ? {} : { owner_id: selectedOwner },
+        }),
         apiClient.get('/dashboard/salespeople'),
       ]);
       setData(res.data);
@@ -53,7 +57,7 @@ export function OverviewPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedOwner]);
 
   useEffect(() => {
     loadOverview();
@@ -86,16 +90,40 @@ export function OverviewPage() {
     performance,
   } = data;
 
+  const viewingOne = selectedOwner !== 'all';
+  const selectedName = data.owner?.full_name || 'Salesperson';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Admin Dashboard — Company Overview</h2>
+          <h2 className="text-xl font-bold text-slate-900">
+            {viewingOne
+              ? `Admin Dashboard — ${selectedName}`
+              : 'Admin Dashboard — Company Overview'}
+          </h2>
           <p className="text-sm text-slate-500">
-            Live Sigma CapSeal pipeline of ALL salespersons across USA, Vietnam, and Philippines.
+            {viewingOne
+              ? `Showing only the leads, follow-ups and meetings of ${selectedName}.`
+              : 'Live Sigma CapSeal pipeline of ALL salespersons across USA, Vietnam, and Philippines.'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedOwner}
+            onChange={(e) => setSelectedOwner(e.target.value)}
+            className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800"
+            aria-label="Choose salesperson"
+          >
+            <option value="all">All Salespersons (Company)</option>
+            {(team?.salespeople || [])
+              .filter((p) => p.role !== 'admin')
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.full_name}
+                </option>
+              ))}
+          </select>
           <Link
             to="/leads"
             className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800"
@@ -191,13 +219,23 @@ export function OverviewPage() {
           icon={Percent}
           accent="sky"
         />
-        <KpiCard
-          title="Unassigned Leads"
-          value={team ? team.unassignedLeads : 0}
-          subtitle="Not visible to any salesperson"
-          icon={Users}
-          accent={team && team.unassignedLeads > 0 ? 'amber' : 'navy'}
-        />
+        {viewingOne ? (
+          <KpiCard
+            title="Pending Follow-ups"
+            value={performance.pendingFollowUps}
+            subtitle={`${performance.overdueFollowUps} overdue`}
+            icon={Clock}
+            accent={performance.overdueFollowUps > 0 ? 'rose' : 'amber'}
+          />
+        ) : (
+          <KpiCard
+            title="Unassigned Leads"
+            value={team ? team.unassignedLeads : 0}
+            subtitle="Not visible to any salesperson"
+            icon={Users}
+            accent={team && team.unassignedLeads > 0 ? 'amber' : 'navy'}
+          />
+        )}
       </div>
 
       {/* Every salesperson's individual performance */}
