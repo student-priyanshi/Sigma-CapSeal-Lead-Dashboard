@@ -11,7 +11,8 @@
     "dev:frontend": "npm --prefix frontend run dev",
     "dev": "npx concurrently -n API,WEB -c blue,green \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "build": "npm --prefix frontend run build",
-    "test": "npm --prefix backend test"
+    "test": "npm --prefix backend test",
+    "db:create-admin": "npm --prefix backend run db:create-admin --"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

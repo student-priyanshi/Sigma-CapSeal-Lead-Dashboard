@@ -7,9 +7,12 @@ export const LEAD_STATUSES = [
   'Interested',
   'Qualified',
   'Meeting Booked',
+  'Won',
   'Not Interested',
   'Lost',
 ];
+
+export const USER_ROLES = ['admin', 'manager', 'sales'];
 
 export const PRIORITIES = ['High', 'Medium', 'Low'];
 

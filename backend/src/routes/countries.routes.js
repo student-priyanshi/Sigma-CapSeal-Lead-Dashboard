@@ -1,7 +1,8 @@
 import express from 'express';
 import { query } from '../config/db.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import { getOwnerScope } from '../utils/access.js';
 import { LEAD_STATUSES, parsePositiveInt } from '../utils/validators.js';
 
 const router = express.Router();
@@ -16,7 +17,11 @@ function isLeadQualified(lead) {
   if (lead.lead_status === 'Not Interested' || lead.lead_status === 'Lost') {
     return false;
   }
-  return Boolean(lead.is_qualified) || lead.lead_status === 'Qualified';
+  return (
+    Boolean(lead.is_qualified) ||
+    lead.lead_status === 'Qualified' ||
+    lead.lead_status === 'Won'
+  );
 }
 
 router.get(
@@ -29,18 +34,37 @@ router.get(
     sevenDaysAgo.setUTCDate(sevenDaysAgo.getUTCDate() - 7);
     const weekAgoStr = sevenDaysAgo.toISOString().slice(0, 10);
 
-    const [countriesRes, companiesRes, leadsRes, meetingsRes, followUpsRes] =
+    // SECURITY: Admin -> everything. Salesperson -> only data of leads assigned to them.
+    const ownerId = getOwnerScope(req);
+    const leadWhere = ownerId === null ? '' : 'WHERE l.assigned_owner_id = $1';
+    const leadParams = ownerId === null ? [] : [ownerId];
+
+    const [countriesRes, companiesAll, leadsRes, meetingsRes, followUpsRes] =
       await Promise.all([
         query('SELECT * FROM countries ORDER BY id ASC'),
         query('SELECT * FROM companies'),
-        query('SELECT * FROM leads'),
-        query('SELECT * FROM meetings'),
+        query(`SELECT l.* FROM leads l ${leadWhere}`, leadParams),
+        query(
+          `SELECT m.* FROM meetings m JOIN leads l ON l.id = m.lead_id ${leadWhere}`,
+          leadParams
+        ),
         query(
           `SELECT f.*, l.country_id
            FROM follow_ups f
-           JOIN leads l ON l.id = f.lead_id`
+           JOIN leads l ON l.id = f.lead_id
+           ${leadWhere}`,
+          leadParams
         ),
       ]);
+
+    // A salesperson only "tracks" the companies that have one of their leads.
+    const ownCompanyIds = new Set(leadsRes.rows.map((l) => l.company_id));
+    const companiesRes = {
+      rows:
+        ownerId === null
+          ? companiesAll.rows
+          : companiesAll.rows.filter((co) => ownCompanyIds.has(co.id)),
+    };
 
     const countries = countriesRes.rows.map((c) => {
       const cCompanies = companiesRes.rows.filter((co) => co.country_id === c.id);
@@ -113,34 +137,43 @@ router.get(
     sevenDaysAgo.setUTCDate(sevenDaysAgo.getUTCDate() - 7);
     const weekAgoStr = sevenDaysAgo.toISOString().slice(0, 10);
 
+    const ownerId = getOwnerScope(req);
+    const ownerAnd = ownerId === null ? '' : ' AND l.assigned_owner_id = $2';
+    const ownerParams = ownerId === null ? [country.id] : [country.id, ownerId];
+
     const [companiesRes, leadsRes, meetingsRes, followUpsRes] = await Promise.all([
       query(
-        'SELECT * FROM companies WHERE country_id = $1 ORDER BY created_at DESC',
-        [country.id]
+        ownerId === null
+          ? 'SELECT * FROM companies WHERE country_id = $1 ORDER BY created_at DESC'
+          : `SELECT co.* FROM companies co
+             WHERE co.country_id = $1
+               AND co.id IN (SELECT l.company_id FROM leads l WHERE l.assigned_owner_id = $2)
+             ORDER BY co.created_at DESC`,
+        ownerParams
       ),
       query(
         `SELECT l.*, c.name AS country_name
          FROM leads l
          JOIN countries c ON c.id = l.country_id
-         WHERE l.country_id = $1
+         WHERE l.country_id = $1${ownerAnd}
          ORDER BY l.updated_at DESC`,
-        [country.id]
+        ownerParams
       ),
       query(
         `SELECT m.*, l.company_name, l.contact_person
          FROM meetings m
          JOIN leads l ON l.id = m.lead_id
-         WHERE m.country_id = $1
+         WHERE m.country_id = $1${ownerAnd}
          ORDER BY m.scheduled_at ASC`,
-        [country.id]
+        ownerParams
       ),
       query(
         `SELECT f.*, l.company_name, l.contact_person, l.priority AS lead_priority
          FROM follow_ups f
          JOIN leads l ON l.id = f.lead_id
-         WHERE l.country_id = $1 AND f.status = 'Pending'
+         WHERE l.country_id = $1 AND f.status = 'Pending'${ownerAnd}
          ORDER BY f.due_date ASC`,
-        [country.id]
+        ownerParams
       ),
     ]);
 
@@ -198,9 +231,11 @@ router.get(
   })
 );
 
+// Campaign targets are company-wide settings -> ADMIN ONLY.
 router.put(
   '/:id/targets',
   authenticateToken,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'country id');
     const existing = await query('SELECT * FROM countries WHERE id = $1', [id]);

@@ -2,8 +2,16 @@ import express from 'express';
 import multer from 'multer';
 import XLSX from 'xlsx';
 import { query, withTransaction } from '../config/db.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import {
+  addOwnerFilter,
+  canManageLeads,
+  getAccessibleLead,
+  getOwnerScope,
+  isAdmin,
+  resolveAssignee,
+} from '../utils/access.js';
 import {
   BLOCKER_TYPES,
   LEAD_STATUSES,
@@ -75,9 +83,12 @@ async function upsertCompany(client, { companyName, website, countryId, isDecisi
   return inserted.rows[0].id;
 }
 
-function buildLeadFilterSql(q) {
+function buildLeadFilterSql(q, ownerId = null) {
   const conditions = [];
   const params = [];
+
+  // SECURITY: salesperson scope. ownerId is computed by getOwnerScope(req) from the JWT user.
+  addOwnerFilter(ownerId, params, conditions);
 
   if (q.search && String(q.search).trim() !== '') {
     params.push(`%${String(q.search).trim()}%`);
@@ -111,11 +122,25 @@ function buildLeadFilterSql(q) {
   return { whereClause, params };
 }
 
+/** When a lead moves to another salesperson, their pending follow-ups and open meetings move too. */
+async function syncOpenWorkToOwner(client, leadId, owner) {
+  await client.query(
+    `UPDATE follow_ups SET owner_id = $1, owner_name = $2, updated_at = NOW()
+     WHERE lead_id = $3 AND status = 'Pending'`,
+    [owner.id, owner.name, leadId]
+  );
+  await client.query(
+    `UPDATE meetings SET owner_id = $1, owner_name = $2, updated_at = NOW()
+     WHERE lead_id = $3 AND status NOT IN ('Completed', 'Cancelled')`,
+    [owner.id, owner.name, leadId]
+  );
+}
+
 function computeQualifiedFlag(leadStatus, explicitQualified) {
   if (leadStatus === 'Not Interested' || leadStatus === 'Lost') {
     return false;
   }
-  if (leadStatus === 'Qualified') {
+  if (leadStatus === 'Qualified' || leadStatus === 'Won') {
     return true;
   }
   return Boolean(explicitQualified);
@@ -126,7 +151,7 @@ router.get(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const format = String(req.query.format || 'xlsx').toLowerCase();
-    const { whereClause, params } = buildLeadFilterSql(req.query);
+    const { whereClause, params } = buildLeadFilterSql(req.query, getOwnerScope(req));
 
     const result = await query(
       `SELECT l.*, c.name AS country_name
@@ -216,7 +241,7 @@ router.get(
     const sortBy = SORT_COLUMN_MAP[req.query.sortBy] || 'l.created_at';
     const sortDir = String(req.query.sortDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
-    const { whereClause, params } = buildLeadFilterSql(req.query);
+    const { whereClause, params } = buildLeadFilterSql(req.query, getOwnerScope(req));
 
     const countRes = await query(
       `SELECT COUNT(*)::int AS total
@@ -255,6 +280,8 @@ router.get(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'lead id');
+    // SECURITY: a salesperson asking for someone else's lead gets a plain 404.
+    await getAccessibleLead(req.user, id);
     const leadRes = await query(
       `SELECT l.*, c.name AS country_name, c.code AS country_code
        FROM leads l
@@ -288,6 +315,12 @@ router.post(
   '/',
   authenticateToken,
   asyncHandler(async (req, res) => {
+    if (!canManageLeads(req.user)) {
+      throw new AppError(
+        'You are not authorized to add leads. Please ask your Admin to assign leads to you.',
+        403
+      );
+    }
     requireFields(req.body, ['company_name', 'contact_person']);
     const status = req.body.lead_status || 'New';
     const priority = req.body.priority || 'Medium';
@@ -329,8 +362,17 @@ router.post(
       });
 
       const isQualified = computeQualifiedFlag(status, req.body.is_qualified);
-      const assignedOwner =
-        String(req.body.assigned_owner || req.user.full_name || '').trim();
+
+      // SECURITY: a salesperson can only create leads for THEMSELVES.
+      // Only an Admin may pick another owner; the owner name always comes from the users table.
+      let owner = { id: req.user.id, name: req.user.full_name };
+      if (isAdmin(req.user)) {
+        const picked = await resolveAssignee(client.query.bind(client), {
+          assignedOwnerId: req.body.assigned_owner_id,
+          assignedOwnerText: req.body.assigned_owner,
+        });
+        if (picked) owner = picked;
+      }
 
       const insertRes = await client.query(
         `INSERT INTO leads (
@@ -360,8 +402,8 @@ router.post(
           isQualified,
           isDecisionMaker,
           priority,
-          req.body.assigned_owner_id || req.user.id,
-          assignedOwner,
+          owner.id,
+          owner.name,
           String(req.body.next_action || '').trim(),
           nextFollowUpDate,
           blockerType,
@@ -401,11 +443,8 @@ router.put(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'lead id');
-    const existingRes = await query('SELECT * FROM leads WHERE id = $1', [id]);
-    if (existingRes.rowCount === 0) {
-      throw new AppError('Lead not found.', 404);
-    }
-    const cur = existingRes.rows[0];
+    // SECURITY: a salesperson can only edit leads assigned to them (others -> 404).
+    const cur = await getAccessibleLead(req.user, id);
 
     const status = req.body.lead_status || cur.lead_status;
     const priority = req.body.priority || cur.priority;
@@ -469,6 +508,16 @@ router.put(
         req.body.is_qualified !== undefined ? req.body.is_qualified : cur.is_qualified
       );
 
+      // SECURITY: only an Admin can change who owns a lead. Salespersons keep the current owner.
+      let owner = { id: cur.assigned_owner_id, name: cur.assigned_owner };
+      if (isAdmin(req.user)) {
+        const picked = await resolveAssignee(client.query.bind(client), {
+          assignedOwnerId: req.body.assigned_owner_id,
+          assignedOwnerText: undefined,
+        });
+        if (picked) owner = picked;
+      }
+
       const updateRes = await client.query(
         `UPDATE leads
          SET company_id = $1,
@@ -525,12 +574,8 @@ router.put(
           isQualified,
           isDecisionMaker,
           priority,
-          req.body.assigned_owner_id !== undefined
-            ? req.body.assigned_owner_id
-            : cur.assigned_owner_id,
-          req.body.assigned_owner !== undefined
-            ? String(req.body.assigned_owner).trim()
-            : cur.assigned_owner,
+          owner.id,
+          owner.name,
           req.body.next_action !== undefined
             ? String(req.body.next_action).trim()
             : cur.next_action,
@@ -542,6 +587,10 @@ router.put(
           id,
         ]
       );
+
+      if (owner.id !== cur.assigned_owner_id) {
+        await syncOpenWorkToOwner(client, id, owner);
+      }
 
       return {
         ...updateRes.rows[0],
@@ -562,11 +611,8 @@ router.patch(
     requireFields(req.body, ['lead_status']);
     validateEnum(req.body.lead_status, LEAD_STATUSES, 'lead_status');
 
-    const existing = await query('SELECT * FROM leads WHERE id = $1', [id]);
-    if (existing.rowCount === 0) {
-      throw new AppError('Lead not found.', 404);
-    }
-    const cur = existing.rows[0];
+    // SECURITY: ownership check (salesperson -> only own leads)
+    const cur = await getAccessibleLead(req.user, id);
     const newStatus = req.body.lead_status;
     const isQualified = computeQualifiedFlag(
       newStatus,
@@ -601,11 +647,58 @@ router.patch(
   })
 );
 
+// ADMIN ONLY: assign / re-assign (or un-assign with null) a lead to a salesperson.
+router.patch(
+  '/:id/assign',
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = parsePositiveInt(req.params.id, 'lead id');
+    if (req.body.assigned_owner_id === undefined) {
+      throw new AppError('assigned_owner_id is required (use null to un-assign).', 400);
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const cur = await getAccessibleLead(req.user, id, client.query.bind(client));
+      const owner = await resolveAssignee(client.query.bind(client), {
+        assignedOwnerId: req.body.assigned_owner_id,
+      });
+      const result = await client.query(
+        `UPDATE leads SET assigned_owner_id = $1, assigned_owner = $2, updated_at = NOW()
+         WHERE id = $3 RETURNING *`,
+        [owner.id, owner.name, id]
+      );
+      await syncOpenWorkToOwner(client, id, owner);
+      await client.query(
+        `INSERT INTO outreach_activities (lead_id, activity_type, description, owner_id, owner_name, is_demo)
+         VALUES ($1, 'Follow-up', $2, $3, $4, $5)`,
+        [
+          id,
+          owner.id
+            ? `Lead assigned to ${owner.name}${cur.assigned_owner ? ` (previously ${cur.assigned_owner})` : ''}.`
+            : 'Lead was un-assigned.',
+          req.user.id,
+          req.user.full_name,
+          cur.is_demo,
+        ]
+      );
+      return result.rows[0];
+    });
+
+    res.json({ lead: updated });
+  })
+);
+
 router.delete(
   '/:id',
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'lead id');
+    // SECURITY: Admin, or a salesperson that Admin explicitly authorised - and only for their own leads.
+    if (!canManageLeads(req.user)) {
+      throw new AppError('You are not authorized to delete leads. Please contact your Admin.', 403);
+    }
+    await getAccessibleLead(req.user, id);
     const result = await query('DELETE FROM leads WHERE id = $1 RETURNING id', [id]);
     if (result.rowCount === 0) {
       throw new AppError('Lead not found.', 404);
@@ -648,6 +741,9 @@ router.post(
   authenticateToken,
   upload.single('file'),
   asyncHandler(async (req, res) => {
+    if (!canManageLeads(req.user)) {
+      throw new AppError('You are not authorized to import leads. Please contact your Admin.', 403);
+    }
     if (!req.file) {
       throw new AppError('Please upload an Excel (.xlsx/.xls) or CSV file.', 400);
     }
@@ -672,6 +768,16 @@ router.post(
 
     let importedCount = 0;
     const errors = [];
+
+    // Admin imports may name an owner (by full name or email). Salesperson imports always belong to the importer.
+    const activeUsersRes = isAdmin(req.user)
+      ? await query('SELECT id, full_name, email FROM users WHERE is_active = TRUE')
+      : { rows: [] };
+    const userLookup = new Map();
+    for (const u of activeUsersRes.rows) {
+      userLookup.set(u.full_name.toLowerCase(), u);
+      userLookup.set(u.email.toLowerCase(), u);
+    }
 
     await withTransaction(async (client) => {
       for (let i = 0; i < rows.length; i += 1) {
@@ -730,9 +836,10 @@ router.post(
           norm['outreach date'] ?? norm.outreach_date
         );
         const lastResponse = pickField(norm, ['last response', 'last_response']);
-        const assignedOwner =
-          pickField(norm, ['assigned owner', 'assigned_owner', 'owner']) ||
-          req.user.full_name;
+        const ownerText = pickField(norm, ['assigned owner', 'assigned_owner', 'owner']);
+        const matchedOwner = ownerText ? userLookup.get(ownerText.toLowerCase()) : null;
+        const ownerId = matchedOwner ? matchedOwner.id : req.user.id;
+        const assignedOwner = matchedOwner ? matchedOwner.full_name : req.user.full_name;
         const nextAction = pickField(norm, ['next action', 'next_action']);
         const nextFollowUpDate = normalizeImportedDate(
           norm['next follow-up date'] ??
@@ -775,7 +882,7 @@ router.post(
             status,
             isQualified,
             priority,
-            req.user.id,
+            ownerId,
             assignedOwner,
             nextAction,
             nextFollowUpDate,
@@ -792,7 +899,7 @@ router.post(
               nextAction,
               nextFollowUpDate,
               priority,
-              req.user.id,
+              ownerId,
               assignedOwner,
             ]
           );

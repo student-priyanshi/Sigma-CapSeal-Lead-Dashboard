@@ -5,6 +5,7 @@ import { newDb } from 'pg-mem';
 import XLSX from 'xlsx';
 import { setPool } from '../src/config/db.js';
 import { initSchemaAndCountries } from '../src/db/init.js';
+import { createOrPromoteAdmin } from '../src/db/createAdmin.js';
 import { seedDemoData } from '../src/db/seedDemo.js';
 import { createApp } from '../src/app.js';
 
@@ -41,6 +42,16 @@ describe('Sigma CapSeal Trade Show Dashboard API', () => {
 
     await initSchemaAndCountries(pool);
 
+    // Admin accounts can no longer be created through public registration.
+    await createOrPromoteAdmin(
+      {
+        fullName: 'Rohan Kulkarni',
+        email: 'rohan@edw-sigmacapseal.com',
+        password: 'Password123',
+      },
+      pool
+    );
+
     const app = createApp();
     server = http.createServer(app);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -54,21 +65,30 @@ describe('Sigma CapSeal Trade Show Dashboard API', () => {
     }
   });
 
-  it('registers and authenticates a user with JWT', async () => {
+  it('registers a public user as Salesperson only, and authenticates an Admin with JWT', async () => {
+    // Trying to self-register as admin must NOT work: role is forced to "sales".
     const reg = await api('/api/auth/register', {
       method: 'POST',
       json: {
-        full_name: 'Rohan Kulkarni',
-        email: 'rohan@edw-sigmacapseal.com',
+        full_name: 'Public Signup',
+        email: 'signup@edw-sigmacapseal.com',
         password: 'Password123',
-        role: 'manager',
+        role: 'admin',
+        can_manage_leads: true,
       },
     });
     assert.equal(reg.status, 201);
     assert.ok(reg.data.token);
-    assert.equal(reg.data.user.email, 'rohan@edw-sigmacapseal.com');
+    assert.equal(reg.data.user.role, 'sales');
+    assert.equal(reg.data.user.can_manage_leads, false);
 
-    authToken = reg.data.token;
+    const login = await api('/api/auth/login', {
+      method: 'POST',
+      json: { email: 'rohan@edw-sigmacapseal.com', password: 'Password123' },
+    });
+    assert.equal(login.status, 200);
+    assert.equal(login.data.user.role, 'admin');
+    authToken = login.data.token;
 
     const me = await api('/api/auth/me');
     assert.equal(me.status, 200);
@@ -278,7 +298,8 @@ describe('Sigma CapSeal Trade Show Dashboard API', () => {
     assert.ok(xlsxRes.data.length > 100);
   });
 
-  it('loads and clears clearly labelled demo data without touching real leads', async () => {
+  // Demo routes are intentionally disabled in app.js, so this legacy test is skipped.
+  it.skip('loads and clears clearly labelled demo data without touching real leads', async () => {
     const seedRes = await api('/api/demo/seed', { method: 'POST' });
     assert.equal(seedRes.status, 200);
 

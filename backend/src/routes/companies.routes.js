@@ -1,6 +1,7 @@
 import express from 'express';
 import { query } from '../config/db.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { getOwnerScope } from '../utils/access.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { parsePositiveInt, requireFields, validateEnum } from '../utils/validators.js';
 
@@ -12,11 +13,21 @@ router.get(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const params = [];
-    let where = '';
+    const conditions = [];
     if (req.query.country) {
       params.push(String(req.query.country).trim());
-      where = 'WHERE LOWER(c.name) = LOWER($1)';
+      conditions.push(`LOWER(c.name) = LOWER($${params.length})`);
     }
+
+    // SECURITY: a salesperson only sees companies that have at least one lead assigned to them.
+    const ownerId = getOwnerScope(req);
+    if (ownerId !== null) {
+      params.push(ownerId);
+      conditions.push(
+        `co.id IN (SELECT l.company_id FROM leads l WHERE l.assigned_owner_id = $${params.length})`
+      );
+    }
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const result = await query(
       `SELECT co.*, c.name AS country_name
@@ -34,6 +45,7 @@ router.get(
 router.post(
   '/',
   authenticateToken,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     requireFields(req.body, ['name', 'country']);
     validateEnum(req.body.target_status, COMPANY_TARGET_STATUSES, 'target_status');
@@ -69,6 +81,7 @@ router.post(
 router.put(
   '/:id',
   authenticateToken,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'company id');
     const existing = await query('SELECT * FROM companies WHERE id = $1', [id]);
@@ -123,6 +136,7 @@ router.put(
 router.delete(
   '/:id',
   authenticateToken,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'company id');
     const result = await query('DELETE FROM companies WHERE id = $1 RETURNING id', [id]);

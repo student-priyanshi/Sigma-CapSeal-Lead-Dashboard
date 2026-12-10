@@ -3,6 +3,13 @@ import { query, withTransaction } from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import {
+  addOwnerFilter,
+  assertLeadOwnership,
+  getAccessibleLead,
+  getOwnerScope,
+  isAdmin,
+} from '../utils/access.js';
+import {
   FOLLOW_UP_STATUSES,
   PRIORITIES,
   normalizeOptionalDate,
@@ -19,6 +26,22 @@ function toDateStr(d) {
   return new Date(d).toISOString().slice(0, 10);
 }
 
+/** Loads a follow-up and checks (through its lead) that this user may touch it. */
+async function getAccessibleFollowUp(user, followUpId) {
+  const res = await query(
+    `SELECT f.*, l.assigned_owner_id AS lead_owner_id
+     FROM follow_ups f
+     JOIN leads l ON l.id = f.lead_id
+     WHERE f.id = $1`,
+    [followUpId]
+  );
+  if (res.rowCount === 0) {
+    throw new AppError('Follow-up not found.', 404);
+  }
+  assertLeadOwnership(user, { assigned_owner_id: res.rows[0].lead_owner_id }, 'Follow-up not found.');
+  return res.rows[0];
+}
+
 router.get(
   '/',
   authenticateToken,
@@ -26,11 +49,14 @@ router.get(
     const params = [];
     const conditions = [];
 
+    // SECURITY: salesperson -> only follow-ups of leads assigned to them.
+    addOwnerFilter(getOwnerScope(req), params, conditions);
+
     if (req.query.country && req.query.country !== 'All') {
       params.push(String(req.query.country).trim());
       conditions.push(`LOWER(c.name) = LOWER($${params.length})`);
     }
-    if (req.query.owner && req.query.owner !== 'All') {
+    if (isAdmin(req.user) && req.query.owner && req.query.owner !== 'All') {
       params.push(`%${String(req.query.owner).trim()}%`);
       conditions.push(`f.owner_name ILIKE $${params.length}`);
     }
@@ -106,13 +132,11 @@ router.post(
     const priority = req.body.priority || 'Medium';
     validateEnum(priority, PRIORITIES, 'priority');
 
-    const leadRes = await query('SELECT * FROM leads WHERE id = $1', [leadId]);
-    if (leadRes.rowCount === 0) {
-      throw new AppError('Lead not found.', 404);
-    }
-    const lead = leadRes.rows[0];
-    const ownerName =
-      String(req.body.owner_name || lead.assigned_owner || req.user.full_name).trim();
+    // SECURITY: you can only add follow-ups to leads you are allowed to see.
+    const lead = await getAccessibleLead(req.user, leadId);
+    // Owner = owner of the lead (never a name/id typed in the browser).
+    const ownerId = lead.assigned_owner_id || req.user.id;
+    const ownerName = lead.assigned_owner || req.user.full_name;
 
     const created = await withTransaction(async (client) => {
       const insertRes = await client.query(
@@ -125,7 +149,7 @@ router.post(
           String(req.body.next_action).trim(),
           dueDate,
           priority,
-          req.body.owner_id || lead.assigned_owner_id || req.user.id,
+          ownerId,
           ownerName,
           String(req.body.notes || '').trim(),
           lead.is_demo,
@@ -151,11 +175,7 @@ router.put(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'follow-up id');
-    const existing = await query('SELECT * FROM follow_ups WHERE id = $1', [id]);
-    if (existing.rowCount === 0) {
-      throw new AppError('Follow-up not found.', 404);
-    }
-    const cur = existing.rows[0];
+    const cur = await getAccessibleFollowUp(req.user, id);
 
     const status = req.body.status || cur.status;
     const priority = req.body.priority || cur.priority;
@@ -196,9 +216,7 @@ router.put(
           dueDate,
           status,
           priority,
-          req.body.owner_name !== undefined
-            ? String(req.body.owner_name).trim()
-            : cur.owner_name,
+          cur.owner_name,
           req.body.notes !== undefined ? String(req.body.notes).trim() : cur.notes,
           completedAt,
           id,
@@ -236,6 +254,7 @@ router.delete(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'follow-up id');
+    await getAccessibleFollowUp(req.user, id);
     const result = await query('DELETE FROM follow_ups WHERE id = $1 RETURNING id', [id]);
     if (result.rowCount === 0) {
       throw new AppError('Follow-up not found.', 404);

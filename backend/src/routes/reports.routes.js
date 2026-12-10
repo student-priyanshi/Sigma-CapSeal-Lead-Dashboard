@@ -4,6 +4,7 @@ import XLSX from 'xlsx';
 import { query } from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import { isAdmin } from '../utils/access.js';
 import {
   getMondayThursdayMeta,
   getScheduleMondaysAndThursdays,
@@ -22,7 +23,11 @@ function isLeadQualified(lead) {
   if (lead.lead_status === 'Not Interested' || lead.lead_status === 'Lost') {
     return false;
   }
-  return Boolean(lead.is_qualified) || lead.lead_status === 'Qualified';
+  return (
+    Boolean(lead.is_qualified) ||
+    lead.lead_status === 'Qualified' ||
+    lead.lead_status === 'Won'
+  );
 }
 
 function parseArrayField(val, fallback = []) {
@@ -41,6 +46,30 @@ function parseArrayField(val, fallback = []) {
   return fallback;
 }
 
+/**
+ * Report visibility:
+ *   owner_id = 0        -> company-wide report (created by Admin)  -> Admin only
+ *   owner_id = <user>   -> personal report of that salesperson     -> that salesperson (+ Admin)
+ */
+function canAccessReport(user, report) {
+  return isAdmin(user) || Number(report.owner_id) === user.id;
+}
+
+async function loadReportOr404(user, id) {
+  const result = await query(
+    `SELECT wr.*, u.full_name AS generated_by_name, ou.full_name AS owner_name
+     FROM weekly_reports wr
+     LEFT JOIN users u ON u.id = wr.generated_by
+     LEFT JOIN users ou ON ou.id = wr.owner_id
+     WHERE wr.id = $1`,
+    [id]
+  );
+  if (result.rowCount === 0 || !canAccessReport(user, result.rows[0])) {
+    throw new AppError('Report not found.', 404);
+  }
+  return result.rows[0];
+}
+
 router.get(
   '/schedule',
   authenticateToken,
@@ -54,16 +83,27 @@ router.get(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const params = [];
-    let where = '';
+    const conditions = [];
     if (req.query.country_scope && req.query.country_scope !== 'All') {
       params.push(String(req.query.country_scope).trim());
-      where = 'WHERE country_scope = $1';
+      conditions.push(`wr.country_scope = $${params.length}`);
     }
 
+    // SECURITY: salesperson -> only their own reports. Admin -> all (optionally ?owner_id=).
+    if (!isAdmin(req.user)) {
+      params.push(req.user.id);
+      conditions.push(`wr.owner_id = $${params.length}`);
+    } else if (req.query.owner_id !== undefined && req.query.owner_id !== '' && req.query.owner_id !== 'all') {
+      params.push(parsePositiveInt(req.query.owner_id, 'owner_id'));
+      conditions.push(`wr.owner_id = $${params.length}`);
+    }
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
     const result = await query(
-      `SELECT wr.*, u.full_name AS generated_by_name
+      `SELECT wr.*, u.full_name AS generated_by_name, ou.full_name AS owner_name
        FROM weekly_reports wr
        LEFT JOIN users u ON u.id = wr.generated_by
+       LEFT JOIN users ou ON ou.id = wr.owner_id
        ${where}
        ORDER BY wr.report_date DESC, wr.id DESC`,
       params
@@ -77,17 +117,8 @@ router.get(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'report id');
-    const result = await query(
-      `SELECT wr.*, u.full_name AS generated_by_name
-       FROM weekly_reports wr
-       LEFT JOIN users u ON u.id = wr.generated_by
-       WHERE wr.id = $1`,
-      [id]
-    );
-    if (result.rowCount === 0) {
-      throw new AppError('Report not found.', 404);
-    }
-    res.json({ report: result.rows[0] });
+    const report = await loadReportOr404(req.user, id);
+    res.json({ report });
   })
 );
 
@@ -103,26 +134,48 @@ router.post(
     const meta = getMondayThursdayMeta(reportDate);
     const countryScope = String(req.body.country_scope || 'All').trim();
 
+    // SECURITY: whose data goes into this report?
+    //   Salesperson -> always their own data (personal report, owner_id = their id)
+    //   Admin       -> company-wide (owner_id = 0), or one salesperson if body.owner_id is sent
+    let reportOwnerId = 0;
+    if (!isAdmin(req.user)) {
+      reportOwnerId = req.user.id;
+    } else if (req.body.owner_id !== undefined && req.body.owner_id !== null && req.body.owner_id !== '') {
+      reportOwnerId = parsePositiveInt(req.body.owner_id, 'owner_id');
+      const ownerCheck = await query('SELECT id FROM users WHERE id = $1', [reportOwnerId]);
+      if (ownerCheck.rowCount === 0) {
+        throw new AppError('Selected salesperson does not exist.', 400);
+      }
+    }
+    const ownerAnd = reportOwnerId === 0 ? '' : ' AND l.assigned_owner_id = $1';
+    const ownerWhere = reportOwnerId === 0 ? '' : 'WHERE l.assigned_owner_id = $1';
+    const ownerParams = reportOwnerId === 0 ? [] : [reportOwnerId];
+
     const [countriesRes, leadsRes, meetingsRes, followUpsRes] = await Promise.all([
       query('SELECT * FROM countries'),
       query(
         `SELECT l.*, c.name AS country_name
          FROM leads l
-         JOIN countries c ON c.id = l.country_id`
+         JOIN countries c ON c.id = l.country_id
+         ${ownerWhere}`,
+        ownerParams
       ),
       query(
         `SELECT m.*, l.company_name, c.name AS country_name
          FROM meetings m
          JOIN leads l ON l.id = m.lead_id
-         JOIN countries c ON c.id = m.country_id`
+         JOIN countries c ON c.id = m.country_id
+         ${ownerWhere}`,
+        ownerParams
       ),
       query(
         `SELECT f.*, l.company_name, c.name AS country_name
          FROM follow_ups f
          JOIN leads l ON l.id = f.lead_id
          JOIN countries c ON c.id = l.country_id
-         WHERE f.status = 'Pending'
-         ORDER BY f.due_date ASC`
+         WHERE f.status = 'Pending'${ownerAnd}
+         ORDER BY f.due_date ASC`,
+        ownerParams
       ),
     ]);
 
@@ -148,10 +201,11 @@ router.post(
 
     const qualifiedLeads = scopedLeads.filter(isLeadQualified).length;
     const totalRunningLeads = scopedLeads.length;
-    const totalTargetLeads = scopedCountries.reduce(
-      (sum, c) => sum + Number(c.target_leads || 0),
-      0
-    );
+    // Campaign targets are company-wide, so a personal report has no target to compare with.
+    const totalTargetLeads =
+      reportOwnerId === 0
+        ? scopedCountries.reduce((sum, c) => sum + Number(c.target_leads || 0), 0)
+        : 0;
     const meetingsBooked = scopedMeetings.length;
 
     const autoPriorityOpportunities = scopedLeads
@@ -206,11 +260,11 @@ router.post(
         report_date, report_day, country_scope, period_start, period_end,
         new_leads_added, qualified_leads, total_running_leads, total_target_leads,
         meetings_booked, priority_opportunities, blockers, next_steps,
-        assigned_owner, due_date, summary_notes, generated_by, is_demo
+        assigned_owner, due_date, summary_notes, generated_by, owner_id, is_demo
       ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14,$15,$16,$17,FALSE
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18,FALSE
       )
-      ON CONFLICT (report_date, country_scope) DO UPDATE SET
+      ON CONFLICT (report_date, country_scope, owner_id) DO UPDATE SET
         period_start = EXCLUDED.period_start,
         period_end = EXCLUDED.period_end,
         new_leads_added = EXCLUDED.new_leads_added,
@@ -245,6 +299,7 @@ router.post(
         dueDate,
         summaryNotes,
         req.user.id,
+        reportOwnerId,
       ]
     );
 
@@ -257,11 +312,7 @@ router.put(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'report id');
-    const existing = await query('SELECT * FROM weekly_reports WHERE id = $1', [id]);
-    if (existing.rowCount === 0) {
-      throw new AppError('Report not found.', 404);
-    }
-    const cur = existing.rows[0];
+    const cur = await loadReportOr404(req.user, id);
 
     const priorityOpportunities =
       req.body.priority_opportunities !== undefined
@@ -318,11 +369,7 @@ router.get(
     const id = parsePositiveInt(req.params.id, 'report id');
     const format = String(req.query.format || 'pdf').toLowerCase();
 
-    const result = await query('SELECT * FROM weekly_reports WHERE id = $1', [id]);
-    if (result.rowCount === 0) {
-      throw new AppError('Report not found.', 404);
-    }
-    const r = result.rows[0];
+    const r = await loadReportOr404(req.user, id);
     const reportDateStr = toDateStr(r.report_date);
     const periodStartStr = toDateStr(r.period_start);
     const periodEndStr = toDateStr(r.period_end);
@@ -503,6 +550,7 @@ router.delete(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'report id');
+    await loadReportOr404(req.user, id);
     const result = await query(
       'DELETE FROM weekly_reports WHERE id = $1 RETURNING id',
       [id]

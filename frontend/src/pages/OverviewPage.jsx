@@ -18,9 +18,12 @@ import {
   CalendarCheck2,
   CheckCircle2,
   Clock,
+  Percent,
   Sparkles,
   Target,
+  Trophy,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../api/client.js';
@@ -30,6 +33,7 @@ const PIE_COLORS = ['#059669', '#0284C7', '#E11D48'];
 
 export function OverviewPage() {
   const [data, setData] = useState(null);
+  const [team, setTeam] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -37,8 +41,13 @@ export function OverviewPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await apiClient.get('/dashboard/overview');
+      // Admin dashboard = whole company + every salesperson.
+      const [res, teamRes] = await Promise.all([
+        apiClient.get('/dashboard/overview'),
+        apiClient.get('/dashboard/salespeople'),
+      ]);
       setData(res.data);
+      setTeam(teamRes.data);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load dashboard overview.');
     } finally {
@@ -74,15 +83,16 @@ export function OverviewPage() {
     meetingsByCountry,
     weeklyPerformance,
     targetVsAchievement,
+    performance,
   } = data;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Executive Overview</h2>
+          <h2 className="text-xl font-bold text-slate-900">Admin Dashboard — Company Overview</h2>
           <p className="text-sm text-slate-500">
-            Live Sigma CapSeal trade show pipeline across USA, Vietnam, and Philippines.
+            Live Sigma CapSeal pipeline of ALL salespersons across USA, Vietnam, and Philippines.
           </p>
         </div>
         <div className="flex gap-2">
@@ -91,6 +101,12 @@ export function OverviewPage() {
             className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800"
           >
             Manage Leads
+          </Link>
+          <Link
+            to="/admin/salespersons"
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            Salespersons
           </Link>
           <Link
             to="/reports"
@@ -150,6 +166,93 @@ export function OverviewPage() {
           icon={Target}
           accent="navy"
         />
+      </div>
+
+      {/* Won / Lost / Conversion (company wide) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiCard
+          title="Won Leads"
+          value={performance.wonLeads}
+          subtitle="Closed deals (all salespersons)"
+          icon={Trophy}
+          accent="emerald"
+        />
+        <KpiCard
+          title="Lost Leads"
+          value={performance.lostLeads}
+          subtitle={`${performance.notInterestedLeads} not interested`}
+          icon={XCircle}
+          accent="rose"
+        />
+        <KpiCard
+          title="Conversion Rate"
+          value={`${performance.conversionRate}%`}
+          subtitle="Won ÷ total leads"
+          icon={Percent}
+          accent="sky"
+        />
+        <KpiCard
+          title="Unassigned Leads"
+          value={team ? team.unassignedLeads : 0}
+          subtitle="Not visible to any salesperson"
+          icon={Users}
+          accent={team && team.unassignedLeads > 0 ? 'amber' : 'navy'}
+        />
+      </div>
+
+      {/* Every salesperson's individual performance */}
+      <div className="card-surface overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Salesperson Performance</h3>
+            <p className="text-xs text-slate-500">Click a name to open that salesperson&apos;s dashboard</p>
+          </div>
+          <Link to="/admin/salespersons" className="text-xs font-medium text-navy-800 hover:underline">
+            Manage accounts →
+          </Link>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-xs">
+            <thead className="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3 text-left">Salesperson</th>
+                <th className="px-4 py-3 text-right">Leads</th>
+                <th className="px-4 py-3 text-right">Qualified</th>
+                <th className="px-4 py-3 text-right">Won</th>
+                <th className="px-4 py-3 text-right">Lost</th>
+                <th className="px-4 py-3 text-right">Conversion</th>
+                <th className="px-4 py-3 text-right">Meetings</th>
+                <th className="px-4 py-3 text-right">Overdue</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {!team || team.salespeople.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
+                    No salesperson accounts yet.
+                  </td>
+                </tr>
+              ) : (
+                team.salespeople.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/80">
+                    <td className="px-4 py-3 font-semibold text-slate-900">
+                      <Link to={`/admin/salespersons/${p.id}`} className="hover:underline">
+                        {p.full_name}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3 text-right">{p.totalLeads}</td>
+                    <td className="px-4 py-3 text-right">{p.qualifiedLeads}</td>
+                    <td className="px-4 py-3 text-right text-green-700 font-semibold">{p.wonLeads}</td>
+                    <td className="px-4 py-3 text-right text-rose-700">{p.lostLeads}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{p.conversionRate}%</td>
+                    <td className="px-4 py-3 text-right">{p.meetingsBooked}</td>
+                    <td className="px-4 py-3 text-right">{p.overdueFollowUps}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Charts Grid */}

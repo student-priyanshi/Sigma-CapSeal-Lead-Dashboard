@@ -1,83 +1,130 @@
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, homePathFor, useAuth } from './context/AuthContext.jsx';
+import { Layout } from './components/Layout.jsx';
+import { LoginPage } from './pages/LoginPage.jsx';
+import { OverviewPage } from './pages/OverviewPage.jsx';
+import { SalespersonDashboardPage } from './pages/SalespersonDashboardPage.jsx';
+import { SalespersonsPage } from './pages/SalespersonsPage.jsx';
+import { CountryDashboardPage } from './pages/CountryDashboardPage.jsx';
+import { LeadsPage } from './pages/LeadsPage.jsx';
+import { FollowUpsPage } from './pages/FollowUpsPage.jsx';
+import { OpportunitiesBlockersPage } from './pages/OpportunitiesBlockersPage.jsx';
+import { ReportsPage } from './pages/ReportsPage.jsx';
 
-import express from 'express';
-import cors from 'cors';
-
-import { env } from './config/env.js';
-import { errorHandler } from './middleware/errorHandler.js';
-
-import authRoutes from './routes/auth.routes.js';
-import dashboardRoutes from './routes/dashboard.routes.js';
-import countriesRoutes from './routes/countries.routes.js';
-import companiesRoutes from './routes/companies.routes.js';
-import leadsRoutes from './routes/leads.routes.js';
-import outreachRoutes from './routes/outreach.routes.js';
-import meetingsRoutes from './routes/meetings.routes.js';
-import followupsRoutes from './routes/followups.routes.js';
-import reportsRoutes from './routes/reports.routes.js';
-
-export function createApp() {
-  const app = express();
-
-  app.use(
-    cors({
-      origin:
-        env.corsOrigin === '*'
-          ? true
-          : env.corsOrigin.split(',').map((s) => s.trim()),
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
-    })
+function FullScreenMessage({ children }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+      {children}
+    </div>
   );
+}
 
-  app.use(express.json({ limit: '2mb' }));
+// Any signed-in user.
+function ProtectedRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <FullScreenMessage>Verifying session...</FullScreenMessage>;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
 
-  // API health check
-  app.get('/api/health', (req, res) => {
-    res.status(200).json({
-      status: 'ok',
-      service: 'Sigma CapSeal Trade Show Lead Generation API',
-      timestamp: new Date().toISOString(),
-    });
-  });
+// Only the listed roles. Everybody else is sent to their own dashboard.
+// (The backend enforces the same rules - this only hides pages from the user.)
+function RoleRoute({ allow, children }) {
+  const { user } = useAuth();
+  if (!allow.includes(user?.role === 'admin' ? 'admin' : 'sales')) {
+    return <Navigate to={homePathFor(user)} replace />;
+  }
+  return children;
+}
 
-  // Authentication
-  app.use('/api/auth', authRoutes);
+// "/" -> automatically open the right dashboard for the logged-in role.
+function HomeRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={homePathFor(user)} replace />;
+}
 
-  // Dashboard
-  app.use('/api/dashboard', dashboardRoutes);
+// Login page: if already signed in, skip it.
+function LoginRoute() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <FullScreenMessage>Verifying session...</FullScreenMessage>;
+  }
+  if (user) {
+    return <Navigate to={homePathFor(user)} replace />;
+  }
+  return <LoginPage />;
+}
 
-  // Countries
-  app.use('/api/countries', countriesRoutes);
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginRoute />} />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<HomeRedirect />} />
 
-  // Companies
-  app.use('/api/companies', companiesRoutes);
+            {/* ---------- Admin only ---------- */}
+            <Route
+              path="admin"
+              element={
+                <RoleRoute allow={['admin']}>
+                  <OverviewPage />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="admin/salespersons"
+              element={
+                <RoleRoute allow={['admin']}>
+                  <SalespersonsPage />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="admin/salespersons/:userId"
+              element={
+                <RoleRoute allow={['admin']}>
+                  <SalespersonDashboardPage />
+                </RoleRoute>
+              }
+            />
 
-  // Leads
-  app.use('/api/leads', leadsRoutes);
+            {/* ---------- Salesperson ---------- */}
+            <Route
+              path="sales"
+              element={
+                <RoleRoute allow={['sales']}>
+                  <SalespersonDashboardPage />
+                </RoleRoute>
+              }
+            />
 
-  // Outreach
-  app.use('/api/outreach', outreachRoutes);
-
-  // Meetings
-  app.use('/api/meetings', meetingsRoutes);
-
-  // Follow-ups
-  app.use('/api/followups', followupsRoutes);
-
-  // Reports
-  app.use('/api/reports', reportsRoutes);
-
-  // Demo routes intentionally disabled.
-
-  // Unknown API routes
-  app.use((req, res) => {
-    res.status(404).json({
-      error: `Route ${req.method} ${req.originalUrl} not found.`,
-    });
-  });
-
-  app.use(errorHandler);
-
-  return app;
+            {/* ---------- Shared pages (the API returns only the data each role may see) ---------- */}
+            <Route path="country/:countryName" element={<CountryDashboardPage />} />
+            <Route path="leads" element={<LeadsPage />} />
+            <Route path="follow-ups" element={<FollowUpsPage />} />
+            <Route
+              path="opportunities-blockers"
+              element={<OpportunitiesBlockersPage />}
+            />
+            <Route path="reports" element={<ReportsPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
 }

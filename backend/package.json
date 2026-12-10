@@ -10,7 +10,8 @@
     "db:init": "node src/db/init.js",
     "db:seed": "node src/db/seedDemo.js",
     "db:clear-demo": "node src/db/clearDemo.js",
-    "test": "node --test tests/api.test.js"
+    "test": "node --test tests/api.test.js tests/rbac.test.js",
+    "db:create-admin": "node src/db/createAdmin.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

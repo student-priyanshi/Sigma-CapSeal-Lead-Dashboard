@@ -7,6 +7,7 @@ export const LEAD_STATUSES = [
   'Interested',
   'Qualified',
   'Meeting Booked',
+  'Won',
   'Not Interested',
   'Lost',
 ];
@@ -44,6 +45,7 @@ export const STATUS_COLORS = {
   Interested: 'bg-amber-50 text-amber-700 border-amber-200',
   Qualified: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   'Meeting Booked': 'bg-violet-50 text-violet-700 border-violet-200',
+  Won: 'bg-green-100 text-green-800 border-green-300',
   'Not Interested': 'bg-rose-50 text-rose-700 border-rose-200',
   Lost: 'bg-red-100 text-red-800 border-red-200',
 };
@@ -52,6 +54,13 @@ export const PRIORITY_COLORS = {
   High: 'bg-rose-50 text-rose-700 border-rose-200',
   Medium: 'bg-amber-50 text-amber-700 border-amber-200',
   Low: 'bg-slate-100 text-slate-600 border-slate-200',
+};
+
+// Roles used by the role-based dashboards
+export const ROLE_LABELS = {
+  admin: 'Administrator',
+  manager: 'Salesperson',
+  sales: 'Salesperson',
 };
 
 export function formatShortDate(val) {

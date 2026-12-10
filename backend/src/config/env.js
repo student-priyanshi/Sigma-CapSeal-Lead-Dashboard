@@ -1,4 +1,3 @@
-
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -18,6 +17,9 @@ export const env = {
 
   jwtSecret: process.env.JWT_SECRET || '',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+
+  // Set ALLOW_PUBLIC_REGISTRATION=false to stop strangers from creating (Salesperson) accounts.
+  allowPublicRegistration: String(process.env.ALLOW_PUBLIC_REGISTRATION ?? 'true').toLowerCase() !== 'false',
 
   corsOrigin:
     process.env.CORS_ORIGIN ||

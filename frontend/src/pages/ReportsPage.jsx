@@ -308,6 +308,7 @@ export function ReportsPage() {
                       </span>
                       <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                         {r.country_scope}
+                        {r.owner_id ? ` • ${r.owner_name || 'Salesperson'}` : ''}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
@@ -340,7 +341,8 @@ export function ReportsPage() {
                     {selectedReport.is_demo && <DemoBadge />}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Scope: {selectedReport.country_scope} • Period:{' '}
+                    Scope: {selectedReport.country_scope} • Data:{' '}
+                    {selectedReport.owner_id ? selectedReport.owner_name || 'Salesperson' : 'Whole company'} • Period:{' '}
                     {formatShortDate(selectedReport.period_start)} to{' '}
                     {formatShortDate(selectedReport.period_end)}
                   </p>

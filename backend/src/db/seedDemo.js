@@ -457,7 +457,7 @@ export async function seedDemoData(pool = getPool()) {
         $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10,
         $11, TRUE
       )
-      ON CONFLICT (report_date, country_scope) DO NOTHING`,
+      ON CONFLICT DO NOTHING`,
       [
         report_date,
         report_day,

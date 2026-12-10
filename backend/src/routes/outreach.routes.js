@@ -2,6 +2,7 @@ import express from 'express';
 import { query, withTransaction } from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import { assertLeadOwnership, getAccessibleLead } from '../utils/access.js';
 import {
   ACTIVITY_TYPES,
   parsePositiveInt,
@@ -16,6 +17,7 @@ router.get(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const leadId = parsePositiveInt(req.params.leadId, 'leadId');
+    await getAccessibleLead(req.user, leadId);
     const result = await query(
       `SELECT * FROM outreach_activities
        WHERE lead_id = $1
@@ -34,11 +36,7 @@ router.post(
     const leadId = parsePositiveInt(req.body.lead_id, 'lead_id');
     validateEnum(req.body.activity_type, ACTIVITY_TYPES, 'activity_type');
 
-    const leadRes = await query('SELECT * FROM leads WHERE id = $1', [leadId]);
-    if (leadRes.rowCount === 0) {
-      throw new AppError('Lead not found.', 404);
-    }
-    const lead = leadRes.rows[0];
+    const lead = await getAccessibleLead(req.user, leadId);
 
     const activityDate = req.body.activity_date
       ? new Date(req.body.activity_date)
@@ -47,8 +45,8 @@ router.post(
       throw new AppError('Invalid activity_date.', 400);
     }
 
-    const ownerName =
-      String(req.body.owner_name || req.user.full_name || '').trim();
+    // The activity is logged by the signed-in user (name/id typed in the browser are ignored).
+    const ownerName = req.user.full_name;
     const description = String(req.body.description).trim();
 
     const activity = await withTransaction(async (client) => {
@@ -62,7 +60,7 @@ router.post(
           activityDate.toISOString(),
           req.body.activity_type,
           description,
-          req.body.owner_id || req.user.id,
+          req.user.id,
           ownerName,
           lead.is_demo,
         ]
@@ -101,6 +99,17 @@ router.delete(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'activity id');
+    const found = await query(
+      `SELECT l.assigned_owner_id
+       FROM outreach_activities a
+       JOIN leads l ON l.id = a.lead_id
+       WHERE a.id = $1`,
+      [id]
+    );
+    if (found.rowCount === 0) {
+      throw new AppError('Outreach activity not found.', 404);
+    }
+    assertLeadOwnership(req.user, found.rows[0], 'Outreach activity not found.');
     const result = await query(
       'DELETE FROM outreach_activities WHERE id = $1 RETURNING id',
       [id]

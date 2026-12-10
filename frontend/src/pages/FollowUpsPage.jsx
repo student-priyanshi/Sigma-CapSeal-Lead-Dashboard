@@ -86,7 +86,6 @@ export function FollowUpsPage() {
         lead_id: Number(newLeadId),
         next_action: newAction,
         due_date: newDueDate,
-        owner_name: newOwner,
       });
       setNewAction('');
       setShowAdd(false);
@@ -164,7 +163,7 @@ export function FollowUpsPage() {
           <h3 className="text-sm font-semibold text-slate-900">
             Schedule Follow-up Task
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <select
               required
               value={newLeadId}
@@ -191,13 +190,6 @@ export function FollowUpsPage() {
               required
               value={newDueDate}
               onChange={(e) => setNewDueDate(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-            <input
-              type="text"
-              placeholder="Lead owner"
-              value={newOwner}
-              onChange={(e) => setNewOwner(e.target.value)}
               className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
           </div>

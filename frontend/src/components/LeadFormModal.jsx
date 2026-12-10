@@ -7,6 +7,7 @@ import {
   PRIORITIES,
 } from '../constants/leadConstants.js';
 import { apiClient } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const EMPTY_FORM = {
   company_name: '',
@@ -24,7 +25,7 @@ const EMPTY_FORM = {
   is_qualified: false,
   is_decision_maker: true,
   priority: 'Medium',
-  assigned_owner: '',
+  assigned_owner_id: '',
   next_action: '',
   next_follow_up_date: '',
   blocker_type: 'none',
@@ -32,9 +33,20 @@ const EMPTY_FORM = {
 };
 
 export function LeadFormModal({ open, initialLead, defaultCountry, onClose, onSaved }) {
+  const { user, isAdmin } = useAuth();
+  const [owners, setOwners] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  // Only an Admin can choose the owner, so only an Admin loads the account list.
+  useEffect(() => {
+    if (!open || !isAdmin) return;
+    apiClient
+      .get('/users')
+      .then((res) => setOwners(res.data.users.filter((u) => u.is_active)))
+      .catch(() => setOwners([]));
+  }, [open, isAdmin]);
 
   useEffect(() => {
     if (!open) return;
@@ -61,7 +73,7 @@ export function LeadFormModal({ open, initialLead, defaultCountry, onClose, onSa
             ? Boolean(initialLead.is_decision_maker)
             : true,
         priority: initialLead.priority || 'Medium',
-        assigned_owner: initialLead.assigned_owner || '',
+        assigned_owner_id: initialLead.assigned_owner_id || '',
         next_action: initialLead.next_action || '',
         next_follow_up_date: initialLead.next_follow_up_date
           ? String(initialLead.next_follow_up_date).slice(0, 10)
@@ -70,15 +82,14 @@ export function LeadFormModal({ open, initialLead, defaultCountry, onClose, onSa
         blocker_notes: initialLead.blocker_notes || '',
       });
     } else {
-      const currentUser = JSON.parse(localStorage.getItem('sigma_user') || '{}');
       setForm({
         ...EMPTY_FORM,
         country: defaultCountry || 'USA',
-        assigned_owner: currentUser.full_name || '',
+        assigned_owner_id: user?.id || '',
         outreach_date: new Date().toISOString().slice(0, 10),
       });
     }
-  }, [open, initialLead, defaultCountry]);
+  }, [open, initialLead, defaultCountry, user?.id]);
 
   if (!open) return null;
 
@@ -99,10 +110,15 @@ export function LeadFormModal({ open, initialLead, defaultCountry, onClose, onSa
     setSaving(true);
     setError('');
     try {
+      // A salesperson never sends an owner: the server always uses the logged-in user.
+      const payload = { ...form };
+      if (!isAdmin) delete payload.assigned_owner_id;
+      else payload.assigned_owner_id = payload.assigned_owner_id === '' ? null : Number(payload.assigned_owner_id);
+
       if (initialLead) {
-        await apiClient.put(`/leads/${initialLead.id}`, form);
+        await apiClient.put(`/leads/${initialLead.id}`, payload);
       } else {
-        await apiClient.post('/leads', form);
+        await apiClient.post('/leads', payload);
       }
       onSaved();
       onClose();
@@ -292,12 +308,27 @@ export function LeadFormModal({ open, initialLead, defaultCountry, onClose, onSa
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Assigned Owner
               </label>
-              <input
-                type="text"
-                value={form.assigned_owner}
-                onChange={handleChange('assigned_owner')}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-navy-700"
-              />
+              {isAdmin ? (
+                <select
+                  value={form.assigned_owner_id}
+                  onChange={handleChange('assigned_owner_id')}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-navy-700"
+                >
+                  <option value="">Unassigned</option>
+                  {owners.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.full_name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  readOnly
+                  value={initialLead?.assigned_owner || user?.full_name || ''}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 text-slate-600"
+                />
+              )}
             </div>
 
             <div>

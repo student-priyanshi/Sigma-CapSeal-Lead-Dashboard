@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 
@@ -8,44 +7,57 @@ import {
   CalendarClock,
   FileSpreadsheet,
   Globe2,
+  LayoutDashboard,
   LogOut,
   Menu,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext.jsx';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Overview', icon: BarChart3, end: true },
-
-  { section: 'Country Dashboards' },
-
+const COUNTRY_ITEMS = [
   { to: '/country/USA', label: 'USA', icon: Globe2 },
   { to: '/country/Vietnam', label: 'Vietnam', icon: Globe2 },
   { to: '/country/Philippines', label: 'Philippines', icon: Globe2 },
+];
+
+// Admin sees the whole company.
+const ADMIN_NAV_ITEMS = [
+  { to: '/admin', label: 'Admin Dashboard', icon: BarChart3, end: true },
+  { to: '/admin/salespersons', label: 'Salespersons', icon: UserCog },
+
+  { section: 'Country Dashboards' },
+  ...COUNTRY_ITEMS,
 
   { section: 'Pipeline & Operations' },
-
-  { to: '/leads', label: 'Leads', icon: Users },
-
-  {
-    to: '/follow-ups',
-    label: 'Follow-ups',
-    icon: CalendarClock,
-  },
-
+  { to: '/leads', label: 'All Leads', icon: Users },
+  { to: '/follow-ups', label: 'All Follow-ups', icon: CalendarClock },
   {
     to: '/opportunities-blockers',
     label: 'Opportunities & Blockers',
     icon: AlertTriangle,
   },
+  { to: '/reports', label: 'Reports (Mon & Thu)', icon: FileSpreadsheet },
+];
 
+// Salesperson sees only own work.
+const SALES_NAV_ITEMS = [
+  { to: '/sales', label: 'My Dashboard', icon: LayoutDashboard, end: true },
+
+  { section: 'My Country Pipeline' },
+  ...COUNTRY_ITEMS,
+
+  { section: 'My Work' },
+  { to: '/leads', label: 'My Leads', icon: Users },
+  { to: '/follow-ups', label: 'My Follow-ups', icon: CalendarClock },
   {
-    to: '/reports',
-    label: 'Reports (Mon & Thu)',
-    icon: FileSpreadsheet,
+    to: '/opportunities-blockers',
+    label: 'Opportunities & Blockers',
+    icon: AlertTriangle,
   },
+  { to: '/reports', label: 'My Reports (Mon & Thu)', icon: FileSpreadsheet },
 ];
 
 function BrandLockup() {
@@ -82,7 +94,8 @@ function BrandLockup() {
 }
 
 export function Layout() {
-  const { user, logout } = useAuth();
+  const { user, logout, isAdmin } = useAuth();
+  const NAV_ITEMS = isAdmin ? ADMIN_NAV_ITEMS : SALES_NAV_ITEMS;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -149,8 +162,8 @@ export function Layout() {
               {user?.full_name}
             </p>
 
-            <p className="truncate text-xs capitalize text-slate-400">
-              {user?.role} • {user?.email}
+            <p className="truncate text-xs text-slate-400">
+              {isAdmin ? 'Admin' : 'Salesperson'} • {user?.email}
             </p>
 
           </div>

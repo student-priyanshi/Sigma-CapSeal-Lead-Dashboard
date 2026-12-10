@@ -1,7 +1,6 @@
-
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext.jsx';
+import { homePathFor, useAuth } from '../context/AuthContext.jsx';
 
 function LoginBrand() {
   return (
@@ -42,7 +41,6 @@ export function LoginPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('sales');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -52,18 +50,15 @@ export function LoginPage() {
     setSubmitting(true);
 
     try {
+      let signedIn;
       if (mode === 'login') {
-        await login(email.trim(), password);
+        signedIn = await login(email.trim(), password);
       } else {
-        await register(
-          fullName.trim(),
-          email.trim(),
-          password,
-          role
-        );
+        signedIn = await register(fullName.trim(), email.trim(), password);
       }
 
-      navigate('/');
+      // Admin -> Admin Dashboard, Salesperson -> own Salesperson Dashboard
+      navigate(homePathFor(signedIn), { replace: true });
     } catch (err) {
       setError(
         err.response?.data?.error ||
@@ -181,29 +176,11 @@ export function LoginPage() {
             </div>
 
             {mode === 'register' && (
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Team Role
-                </label>
-
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-700"
-                >
-                  <option value="sales">
-                    Sales Representative
-                  </option>
-
-                  <option value="manager">
-                    Regional Manager
-                  </option>
-
-                  <option value="admin">
-                    Administrator
-                  </option>
-                </select>
-              </div>
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                New accounts are created as <strong>Salesperson</strong>. Your Admin
+                will assign leads to you. Admin accounts can only be created by an
+                existing Admin.
+              </p>
             )}
 
             <button

@@ -3,6 +3,11 @@ import { apiClient } from '../api/client.js';
 
 const AuthContext = createContext(null);
 
+/** Where each role lands after login. */
+export function homePathFor(user) {
+  return user?.role === 'admin' ? '/admin' : '/sales';
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     const raw = localStorage.getItem('sigma_user');
@@ -42,12 +47,12 @@ export function AuthProvider({ children }) {
     return res.data.user;
   };
 
-  const register = async (full_name, email, password, role = 'sales') => {
+  // Public registration ALWAYS creates a Salesperson. The server ignores any role sent from here.
+  const register = async (full_name, email, password) => {
     const res = await apiClient.post('/auth/register', {
       full_name,
       email,
       password,
-      role,
     });
     localStorage.setItem('sigma_token', res.data.token);
     localStorage.setItem('sigma_user', JSON.stringify(res.data.user));
@@ -61,8 +66,14 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const isAdmin = user?.role === 'admin';
+  // Admin can always add/delete leads. A salesperson only if Admin switched it on for them.
+  const canManageLeads = isAdmin || Boolean(user?.can_manage_leads);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, register, logout, isAdmin, canManageLeads }}
+    >
       {children}
     </AuthContext.Provider>
   );

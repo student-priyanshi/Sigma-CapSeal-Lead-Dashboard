@@ -3,6 +3,12 @@ import { query, withTransaction } from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import {
+  addOwnerFilter,
+  assertLeadOwnership,
+  getAccessibleLead,
+  getOwnerScope,
+} from '../utils/access.js';
+import {
   MEETING_STATUSES,
   parsePositiveInt,
   requireFields,
@@ -11,12 +17,31 @@ import {
 
 const router = express.Router();
 
+/** Loads a meeting and checks (through its lead) that this user may touch it. */
+async function getAccessibleMeeting(user, meetingId) {
+  const res = await query(
+    `SELECT m.*, l.assigned_owner_id AS lead_owner_id
+     FROM meetings m
+     JOIN leads l ON l.id = m.lead_id
+     WHERE m.id = $1`,
+    [meetingId]
+  );
+  if (res.rowCount === 0) {
+    throw new AppError('Meeting not found.', 404);
+  }
+  assertLeadOwnership(user, { assigned_owner_id: res.rows[0].lead_owner_id }, 'Meeting not found.');
+  return res.rows[0];
+}
+
 router.get(
   '/',
   authenticateToken,
   asyncHandler(async (req, res) => {
     const conditions = [];
     const params = [];
+
+    // SECURITY: salesperson -> only meetings of leads assigned to them.
+    addOwnerFilter(getOwnerScope(req), params, conditions);
 
     if (req.query.country && req.query.country !== 'All') {
       params.push(String(req.query.country).trim());
@@ -60,13 +85,12 @@ router.post(
       throw new AppError('Invalid scheduled_at date/time.', 400);
     }
 
-    const leadRes = await query('SELECT * FROM leads WHERE id = $1', [leadId]);
-    if (leadRes.rowCount === 0) {
-      throw new AppError('Lead not found.', 404);
-    }
-    const lead = leadRes.rows[0];
+    // SECURITY: you can only book meetings on leads you are allowed to see.
+    const lead = await getAccessibleLead(req.user, leadId);
 
-    const ownerName = String(req.body.owner_name || req.user.full_name || '').trim();
+    // Meeting owner = owner of the lead (names / ids typed in the browser are ignored).
+    const meetingOwnerId = lead.assigned_owner_id || req.user.id;
+    const ownerName = lead.assigned_owner || req.user.full_name;
 
     const meeting = await withTransaction(async (client) => {
       const insertRes = await client.query(
@@ -83,7 +107,7 @@ router.post(
           status,
           String(req.body.meeting_mode || 'Trade Show Booth').trim(),
           String(req.body.location_or_link || '').trim(),
-          req.body.owner_id || req.user.id,
+          meetingOwnerId,
           ownerName,
           String(req.body.notes || '').trim(),
           lead.is_demo,
@@ -93,7 +117,8 @@ router.post(
       if (
         req.body.update_lead_status !== false &&
         status !== 'Cancelled' &&
-        lead.lead_status !== 'Meeting Booked'
+        lead.lead_status !== 'Meeting Booked' &&
+        lead.lead_status !== 'Won'
       ) {
         await client.query(
           `UPDATE leads SET lead_status = 'Meeting Booked', updated_at = NOW() WHERE id = $1`,
@@ -108,7 +133,7 @@ router.post(
           leadId,
           `Scheduled meeting "${String(req.body.title).trim()}" (${status}) for ${scheduledAt.toISOString().slice(0, 16).replace('T', ' ')}.`,
           req.user.id,
-          ownerName,
+          req.user.full_name,
           lead.is_demo,
         ]
       );
@@ -125,11 +150,7 @@ router.put(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'meeting id');
-    const existing = await query('SELECT * FROM meetings WHERE id = $1', [id]);
-    if (existing.rowCount === 0) {
-      throw new AppError('Meeting not found.', 404);
-    }
-    const cur = existing.rows[0];
+    const cur = await getAccessibleMeeting(req.user, id);
 
     const status = req.body.status || cur.status;
     validateEnum(status, MEETING_STATUSES, 'status');
@@ -165,9 +186,7 @@ router.put(
         req.body.location_or_link !== undefined
           ? String(req.body.location_or_link).trim()
           : cur.location_or_link,
-        req.body.owner_name !== undefined
-          ? String(req.body.owner_name).trim()
-          : cur.owner_name,
+        cur.owner_name,
         req.body.notes !== undefined ? String(req.body.notes).trim() : cur.notes,
         id,
       ]
@@ -182,6 +201,7 @@ router.delete(
   authenticateToken,
   asyncHandler(async (req, res) => {
     const id = parsePositiveInt(req.params.id, 'meeting id');
+    await getAccessibleMeeting(req.user, id);
     const result = await query('DELETE FROM meetings WHERE id = $1 RETURNING id', [id]);
     if (result.rowCount === 0) {
       throw new AppError('Meeting not found.', 404);

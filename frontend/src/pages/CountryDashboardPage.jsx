@@ -26,11 +26,13 @@ import { apiClient } from '../api/client.js';
 import { COUNTRIES, formatShortDate } from '../constants/leadConstants.js';
 import { KpiCard } from '../components/KpiCard.jsx';
 import { DemoBadge, PriorityBadge, StatusBadge } from '../components/StatusBadge.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { LeadFormModal } from '../components/LeadFormModal.jsx';
 import { LeadDetailDrawer } from '../components/LeadDetailDrawer.jsx';
 
 export function CountryDashboardPage() {
   const { countryName = 'USA' } = useParams();
+  const { isAdmin, canManageLeads } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -142,6 +144,7 @@ export function CountryDashboardPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {isAdmin && (
           <button
             type="button"
             onClick={() => setEditingTargets((v) => !v)}
@@ -150,6 +153,8 @@ export function CountryDashboardPage() {
             <Edit3 className="w-3.5 h-3.5" />
             {editingTargets ? 'Close Targets' : 'Edit Targets'}
           </button>
+          )}
+          {canManageLeads && (
           <button
             type="button"
             onClick={() => setLeadModalOpen(true)}
@@ -158,10 +163,11 @@ export function CountryDashboardPage() {
             <Plus className="w-3.5 h-3.5" />
             Add {country.name} Lead
           </button>
+          )}
         </div>
       </div>
 
-      {editingTargets && (
+      {isAdmin && editingTargets && (
         <form
           onSubmit={handleSaveTargets}
           className="card-surface p-5 space-y-4 border-navy-700/30"

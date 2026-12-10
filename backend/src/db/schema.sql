@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(180) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
   role VARCHAR(30) NOT NULL DEFAULT 'sales' CHECK (role IN ('admin', 'manager', 'sales')),
+  can_manage_leads BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -65,6 +67,7 @@ CREATE TABLE IF NOT EXISTS leads (
       'Interested',
       'Qualified',
       'Meeting Booked',
+      'Won',
       'Not Interested',
       'Lost'
     )
@@ -169,13 +172,16 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
   due_date DATE,
   summary_notes TEXT NOT NULL DEFAULT '',
   generated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  -- 0 = company-wide report (Admin). Any other value = personal report of that salesperson.
+  owner_id INTEGER NOT NULL DEFAULT 0,
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (report_date, country_scope)
+  UNIQUE (report_date, country_scope, owner_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_leads_country ON leads(country_id);
+CREATE INDEX IF NOT EXISTS idx_leads_assigned_owner ON leads(assigned_owner_id);
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(lead_status);
 CREATE INDEX IF NOT EXISTS idx_leads_priority ON leads(priority);
 CREATE INDEX IF NOT EXISTS idx_leads_follow_up_date ON follow_ups(due_date);

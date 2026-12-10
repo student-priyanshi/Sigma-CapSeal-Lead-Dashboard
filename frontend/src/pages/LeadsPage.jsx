@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiClient, downloadAuthenticatedFile } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import {
   COUNTRIES,
   LEAD_STATUSES,
@@ -24,6 +25,8 @@ import { LeadDetailDrawer } from '../components/LeadDetailDrawer.jsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.jsx';
 
 export function LeadsPage() {
+  const { isAdmin, canManageLeads } = useAuth();
+  const [owners, setOwners] = useState([]);
   const [searchParams] = useSearchParams();
   const [leads, setLeads] = useState([]);
   const [pagination, setPagination] = useState({
@@ -73,6 +76,26 @@ export function LeadsPage() {
       setLoading(false);
     }
   }, [search, country, status, priority, sortBy, sortDir, page]);
+
+  // Admin: list of accounts for the "Assigned Owner" drop-down
+  useEffect(() => {
+    if (!isAdmin) return;
+    apiClient
+      .get('/users')
+      .then((res) => setOwners(res.data.users.filter((u) => u.is_active)))
+      .catch(() => setOwners([]));
+  }, [isAdmin]);
+
+  const handleAssign = async (leadId, ownerId) => {
+    try {
+      await apiClient.patch(`/leads/${leadId}/assign`, {
+        assigned_owner_id: ownerId === '' ? null : Number(ownerId),
+      });
+      loadLeads();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to assign the lead.');
+    }
+  };
 
   useEffect(() => {
     loadLeads();
@@ -141,9 +164,13 @@ export function LeadsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Lead Management</h2>
+          <h2 className="text-xl font-bold text-slate-900">
+            {isAdmin ? 'Lead Management — All Leads' : 'My Leads'}
+          </h2>
           <p className="text-sm text-slate-500">
-            Complete Sigma CapSeal trade show outreach table with outreach history & bulk import/export.
+            {isAdmin
+              ? 'Complete Sigma CapSeal trade show outreach table of every salesperson. Assign leads from the Assigned Owner column.'
+              : 'Leads assigned to you by your Admin, with outreach history & export.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -163,6 +190,7 @@ export function LeadsPage() {
             <Download className="w-3.5 h-3.5" />
             Export CSV
           </button>
+          {canManageLeads && (
           <button
             type="button"
             onClick={() => setImportOpen(true)}
@@ -171,6 +199,8 @@ export function LeadsPage() {
             <Upload className="w-3.5 h-3.5" />
             Import Excel/CSV
           </button>
+          )}
+          {canManageLeads && (
           <button
             type="button"
             onClick={() => {
@@ -182,6 +212,7 @@ export function LeadsPage() {
             <Plus className="w-3.5 h-3.5" />
             Add New Lead
           </button>
+          )}
         </div>
       </div>
 
@@ -293,8 +324,9 @@ export function LeadsPage() {
               ) : leads.length === 0 ? (
                 <tr>
                   <td colSpan={17} className="px-4 py-10 text-center text-slate-500">
-                    No leads match your current filters. Click &ldquo;Add New Lead&rdquo; or
-                    &ldquo;Import Excel/CSV&rdquo; to add records.
+                    {canManageLeads
+                      ? 'No leads match your current filters. Click “Add New Lead” or “Import Excel/CSV” to add records.'
+                      : 'No leads match your filters. Leads appear here when your Admin assigns them to you.'}
                   </td>
                 </tr>
               ) : (
@@ -380,7 +412,22 @@ export function LeadsPage() {
                       <PriorityBadge priority={l.priority} />
                     </td>
                     <td className="px-3 py-3 text-slate-700 whitespace-nowrap">
-                      {l.assigned_owner || '—'}
+                      {isAdmin ? (
+                        <select
+                          value={l.assigned_owner_id || ''}
+                          onChange={(e) => handleAssign(l.id, e.target.value)}
+                          className="px-2 py-1 text-xs border border-slate-300 rounded-md bg-white max-w-[160px]"
+                        >
+                          <option value="">Unassigned</option>
+                          {owners.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.full_name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        l.assigned_owner || '—'
+                      )}
                     </td>
                     <td
                       className="px-3 py-3 text-slate-600 max-w-[180px] truncate"
@@ -412,6 +459,7 @@ export function LeadsPage() {
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
+                        {canManageLeads && (
                         <button
                           type="button"
                           title="Delete Lead"
@@ -420,6 +468,7 @@ export function LeadsPage() {
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
+                        )}
                       </div>
                     </td>
                   </tr>
